@@ -261,13 +261,19 @@ vs. "analyze this diff"). Jev is a judgment model, not a chat model:
    trusted project `.pi/pi-smart-router.json`):
 
    ```jsonc
-   { "classifier": { "model": "typesafe-ai/jev", "timeoutMs": 1500 } }
+   { "classifier": { "model": "typesafe-ai/jev-latest", "timeoutMs": 1500 } }
    ```
 
 3. Start Pi and confirm the classifier ran: the footer shows
    `… · classifier` (plus `· <ms>/<in>i/<out>o` once the backend reports
    stats). If you instead see `threshold` in the footer, the router did not
    find a usable key and fell back to heuristics.
+
+   Use the explicit `typesafe-ai/jev-latest` model reference. The shorter
+   `typesafe-ai/jev` alias may be rejected by TypeSafe as an unknown model;
+   when classification fails, the router may show `· default` instead of
+   `· classifier`. After changing the global router config, restart Pi so it
+   reloads the configuration.
 
 > **`/typesafe login` is not enough for the router.** The
 > [`pi-typesafe`](https://github.com/DevMortimer/pi-typesafe) extension (`pi
