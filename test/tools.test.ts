@@ -799,12 +799,12 @@ describe("defaultTierFilters / applyTierFilters", () => {
 
   it("returns the documented defaults per tier", () => {
     expect(defaultTierFilters("cheap")).toEqual({ minContext: 128_000, requireThinking: false, requireImages: false });
-    expect(defaultTierFilters("fast")).toEqual({ minContext: 100_000, requireThinking: false, requireImages: false, requireLatencyData: true });
+    expect(defaultTierFilters("fast")).toEqual({ minContext: 100_000, requireThinking: false, requireImages: false, requireLatencyData: false });
     expect(defaultTierFilters("balanced")).toEqual({ minContext: 200_000, requireThinking: false, requireImages: true });
     expect(defaultTierFilters("powerful")).toEqual({ minContext: 500_000, requireThinking: true, requireImages: false });
   });
 
-  it("fast drops latency-blind models only when AA data exists", () => {
+  it("fast allows latency-blind models by default", () => {
     const pool: CatalogModel[] = [
       { provider: "hyper", model: "fast-measured", context: 200_000, maxOut: 64_000, thinking: false, images: false },
       { provider: "hyper", model: "fast-blind", context: 200_000, maxOut: 64_000, thinking: false, images: false },
@@ -814,12 +814,14 @@ describe("defaultTierFilters / applyTierFilters", () => {
       data: [{ modelId: "fastmeasured", intelligenceIndex: 40, speedTokensPerSec: 200, ttftSeconds: 0.5 }],
     });
 
-    // With AA data: blind model removed from fast.
-    expect(applyTierFilters("fast", pool, undefined, metrics).map((m) => m.model)).toEqual(["fast-measured"]);
-    // No AA data: degrade gracefully, keep both.
+    // By default, AA metrics do not gate the fast tier.
+    expect(applyTierFilters("fast", pool, undefined, metrics).map((m) => m.model)).toEqual(["fast-measured", "fast-blind"]);
+    // No AA data also keeps both.
     expect(applyTierFilters("fast", pool).map((m) => m.model)).toEqual(["fast-measured", "fast-blind"]);
     // Empty map (fetch failed): also keep both.
     expect(applyTierFilters("fast", pool, undefined, buildAaMetricsMap(null)).length).toBe(2);
+    // Explicit opt-in still removes models without speed or TTFT.
+    expect(applyTierFilters("fast", pool, { requireLatencyData: true }, metrics).map((m) => m.model)).toEqual(["fast-measured"]);
     // Other tiers are not latency-gated.
     expect(applyTierFilters("cheap", pool, undefined, metrics).length).toBe(2);
   });

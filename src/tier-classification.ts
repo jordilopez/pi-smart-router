@@ -30,8 +30,8 @@ export interface TierFilters {
   requireImages: boolean;
   /**
    * When true, drop models with no measured AA latency (speed and TTFT both 0).
+   * This is opt-in because the AA Free endpoint may omit performance metrics.
    * Only enforced when AA data is available, so the tier stays usable offline.
-   * Intended for the fast tier, where measured throughput is the point.
    */
   requireLatencyData?: boolean;
 }
@@ -42,17 +42,17 @@ function hasLatencyData(metrics: AaModelMetrics | undefined): boolean {
 }
 
 /**
- * Sensible per-tier default filters. Cheap/fast tiers are latency- and
- * cost-driven (small context, no thinking or images needed); balanced needs
- * a decent context window and image support is required (the router enforces
- * image compatibility per route); powerful needs thinking and a large window.
+ * Sensible per-tier default filters. Cheap/fast tiers are cost-driven with
+ * small context floors; measured AA latency is optional for fast because the
+ * Free endpoint may omit performance metrics. Balanced needs a decent context
+ * window and image support; powerful needs thinking and a large window.
  */
 export function defaultTierFilters(tier: RouteTier): TierFilters {
   switch (tier) {
     case "cheap":
       return { minContext: 128_000, requireThinking: false, requireImages: false };
     case "fast":
-      return { minContext: 100_000, requireThinking: false, requireImages: false, requireLatencyData: true };
+      return { minContext: 100_000, requireThinking: false, requireImages: false, requireLatencyData: false };
     case "balanced":
       return { minContext: 200_000, requireThinking: false, requireImages: true };
     case "powerful":
