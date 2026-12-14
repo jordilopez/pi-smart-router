@@ -266,7 +266,13 @@ export function resolveCollisions(
   assignments: Record<RouteTier, JevTierAssignment>,
   models: CatalogModel[],
   tierPools?: Partial<Record<RouteTier, CatalogModel[]>>,
+  allowDuplicates = false,
 ): Record<RouteTier, JevTierAssignment> {
+  // Tier setup may intentionally reuse a model across tiers. Keep this opt-in
+  // at the resolver boundary so callers that need unique picks retain the
+  // deterministic collision behavior.
+  if (allowDuplicates) return { ...assignments };
+
   // Optional per-tier pool constraint. When supplied, a tier's collision
   // fallback must also belong to that tier's filter pool; tiers without an
   // entry (e.g. tests) keep the historical global fallback.

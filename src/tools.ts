@@ -241,7 +241,9 @@ async function classifyProvider(
     aaMetrics,
   });
   const allPoolModels = [...new Set(TIERS.flatMap((t) => tierPools[t]))];
-  const resolved = resolveCollisions(jev.assignments, allPoolModels, tierPools);
+  // A model can be the best fit for multiple tiers; preserve Jev's independent
+  // per-tier choices instead of forcing artificial uniqueness.
+  const resolved = resolveCollisions(jev.assignments, allPoolModels, tierPools, true);
   resolved.balanced = rehomeBalancedFromRunnerUpPool(
     jev.assignments.balanced,
     resolved,

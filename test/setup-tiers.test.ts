@@ -128,9 +128,10 @@ describe("smart-router-setup-tiers", () => {
     const byTier = Object.fromEntries(details.assignments.map((a: any) => [a.tier, a]));
     expect(byTier.cheap.model).toBe("hyper/a-flash");
     expect(byTier.powerful.model).toBe("hyper/c-pro");
-    // cheap and fast collided on a-flash; cheap (0.9) beats fast (0.7) → fast re-picks
-    expect(byTier.fast.collisionResolved).toBe(true);
-    expect(byTier.fast.model).not.toBe("hyper/a-flash");
+    // The same model may intentionally serve multiple tiers when Jev selects
+    // it independently; setup no longer forces artificial uniqueness.
+    expect(byTier.fast.collisionResolved).toBe(false);
+    expect(byTier.fast.model).toBe("hyper/a-flash");
     // Routes payload is ready for update-routes
     expect(details.routes["cheap-code"]).toEqual({
       model: "hyper/a-flash",
@@ -201,11 +202,10 @@ describe("smart-router-setup-tiers", () => {
     expect(details.routes.balanced.model).toBe("hyper/b-plus");
   });
 
-  it("re-homes displaced balanced via AA-backed runner-up pool", async () => {
+  it("preserves repeated picks across tiers even with AA enrichment", async () => {
     // AA reports latency for a-flash and pricing for a-flash only (via the
-    // registry). balanced and fast both pick a-flash; cheap (0.9) keeps it, so
-    // fast and balanced are both losers. The balanced re-home then selects from
-    // the fast/powerful runner-ups that still pass balanced's filters.
+    // registry). Multiple tiers intentionally pick a-flash; those picks remain
+    // independent instead of being re-homed.
     aaBenchmarksMock = {
       timestamp: Date.now(),
       data: [
@@ -245,18 +245,13 @@ describe("smart-router-setup-tiers", () => {
     const { details } = await run({ providers: ["hyper"] });
     aaBenchmarksMock = null;
     const byTier = Object.fromEntries(details.assignments.map((a: any) => [a.tier, a]));
-    // cheap keeps a-flash; powerful keeps c-pro.
     expect(byTier.cheap.model).toBe("hyper/a-flash");
+    expect(byTier.fast.model).toBe("hyper/a-flash");
+    expect(byTier.balanced.model).toBe("hyper/a-flash");
     expect(byTier.powerful.model).toBe("hyper/c-pro");
-    // cheap (0.95) keeps a-flash; fast is the loser and re-picks inside its
-    // latency-gated pool → b-plus (scored 0.12).
-    expect(byTier.fast.model).toBe("hyper/b-plus");
-    // balanced's scored fallback (b-plus) is now claimed by fast, so its raw
-    // fallback would be d-general (0.08); the re-home finds the same model as
-    // the best unclaimed task-cost runner-up and keeps the scored confidence.
-    expect(byTier.balanced.model).toBe("hyper/d-general");
-    expect(byTier.balanced.collisionResolved).toBe(true);
-    expect(byTier.balanced.confidence).toBeCloseTo(0.08);
+    expect(byTier.fast.collisionResolved).toBe(false);
+    expect(byTier.balanced.collisionResolved).toBe(false);
+    expect(byTier.balanced.confidence).toBeCloseTo(0.7);
   });
 
   it("throws when no models are found", async () => {
