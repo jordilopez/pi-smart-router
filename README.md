@@ -333,9 +333,9 @@ What the classifier does with the data:
   models with no measured AA throughput/latency when AA data exists. This is
   disabled by default because the AA Free endpoint may omit performance metrics;
   the gate is skipped entirely offline.
-- **Balanced re-home** — when balanced's top pick is also claimed by fast or
-  powerful, balanced is re-assigned to the best task-cost runner-up from the
-  fast/powerful pools that still passes balanced's own filters.
+- **Repeated tier picks** — each tier keeps Jev's independent choice, so the
+  same model may intentionally be assigned to multiple tiers when it best fits
+  more than one rubric. Capability filters still apply independently per tier.
 
 Data from these benchmarks is used under the terms of the Artificial Analysis
 data license.
