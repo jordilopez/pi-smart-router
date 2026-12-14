@@ -554,7 +554,7 @@ export function registerTools(pi: ExtensionAPI): void {
     name: "smart-router-setup-tiers",
     label: "Smart Router Setup Tiers",
     description:
-      "Classifies the Pi model catalog into the four smart-router tiers in one call. Single-provider path: fetch its catalog, apply per-tier capability filters (the fast tier also requires measured AA latency when AA data is available), ask TypeSafe Jev (one choice question per tier, single request), resolve duplicate picks deterministically inside each tier's pool, re-home a collision-displaced balanced pick from eligible fast/powerful runner-ups. Multi-provider path: classify each provider's catalog independently in its own Jev call, then pick the highest-confidence winner per tier (callers' `providers[]` order as tiebreak — first-listed provider wins when confidences match); all providers' results are returned in `perProviderResults` so the caller can see which provider won each tier. Either way, returns a proposed assignment with ready-to-write routes. Does NOT write the config — pass the returned routes to smart-router-update-routes after user approval. Takes Jev's first response as-is; low confidence is surfaced as a warning, never re-run.",
+      "Classifies the Pi model catalog into the four smart-router tiers in one call. Single-provider path: fetch its catalog, apply per-tier capability filters (the fast tier can optionally require measured AA latency when AA data is available), ask TypeSafe Jev (one choice question per tier, single request), resolve duplicate picks deterministically inside each tier's pool, re-home a collision-displaced balanced pick from eligible fast/powerful runner-ups. Multi-provider path: classify each provider's catalog independently in its own Jev call, then pick the highest-confidence winner per tier (callers' `providers[]` order as tiebreak — first-listed provider wins when confidences match); all providers' results are returned in `perProviderResults` so the caller can see which provider won each tier. Either way, returns a proposed assignment with ready-to-write routes. Does NOT write the config — pass the returned routes to smart-router-update-routes after user approval. Takes Jev's first response as-is; low confidence is surfaced as a warning, never re-run.",
     promptSnippet: "Classify models into tiers with Jev and propose routes",
     parameters: {
       type: "object",
@@ -572,7 +572,7 @@ export function registerTools(pi: ExtensionAPI): void {
         tierOverrides: {
           type: "object",
           description:
-            "Per-tier filter overrides merged on top of defaults. Each key is a tier (cheap, fast, balanced, powerful); each value may set minContext (tokens), requireThinking (bool), requireImages (bool). Omit to use defaults: cheap 128k, fast 100k, balanced 200k+images, powerful 500k+thinking.",
+            "Per-tier filter overrides merged on top of defaults. Each key is a tier (cheap, fast, balanced, powerful); each value may set minContext (tokens), requireThinking (bool), requireImages (bool), or requireLatencyData (bool). Omit to use defaults: cheap 128k, fast 100k with latency gating disabled, balanced 200k+images, powerful 500k+thinking.",
           properties: {
             cheap: {
               type: "object",
@@ -581,7 +581,7 @@ export function registerTools(pi: ExtensionAPI): void {
                 minContext: { type: "number", description: "Minimum context window in tokens" },
                 requireThinking: { type: "boolean", description: "Only thinking models eligible" },
                 requireImages: { type: "boolean", description: "Only image-capable models eligible" },
-                requireLatencyData: { type: "boolean", description: "Only models with measured AA latency (fast tier default)" },
+                requireLatencyData: { type: "boolean", description: "Only models with measured AA latency (opt-in; not required by default)" },
               },
             },
             fast: {
@@ -591,7 +591,7 @@ export function registerTools(pi: ExtensionAPI): void {
                 minContext: { type: "number", description: "Minimum context window in tokens" },
                 requireThinking: { type: "boolean", description: "Only thinking models eligible" },
                 requireImages: { type: "boolean", description: "Only image-capable models eligible" },
-                requireLatencyData: { type: "boolean", description: "Only models with measured AA latency (fast tier default)" },
+                requireLatencyData: { type: "boolean", description: "Only models with measured AA latency (opt-in; not required by default)" },
               },
             },
             balanced: {
@@ -601,7 +601,7 @@ export function registerTools(pi: ExtensionAPI): void {
                 minContext: { type: "number", description: "Minimum context window in tokens" },
                 requireThinking: { type: "boolean", description: "Only thinking models eligible" },
                 requireImages: { type: "boolean", description: "Only image-capable models eligible" },
-                requireLatencyData: { type: "boolean", description: "Only models with measured AA latency (fast tier default)" },
+                requireLatencyData: { type: "boolean", description: "Only models with measured AA latency (opt-in; not required by default)" },
               },
             },
             powerful: {
@@ -611,7 +611,7 @@ export function registerTools(pi: ExtensionAPI): void {
                 minContext: { type: "number", description: "Minimum context window in tokens" },
                 requireThinking: { type: "boolean", description: "Only thinking models eligible" },
                 requireImages: { type: "boolean", description: "Only image-capable models eligible" },
-                requireLatencyData: { type: "boolean", description: "Only models with measured AA latency (fast tier default)" },
+                requireLatencyData: { type: "boolean", description: "Only models with measured AA latency (opt-in; not required by default)" },
               },
             },
           },

@@ -329,8 +329,10 @@ What the classifier does with the data:
   registry price divided by a solve-probability derived from AA's coding
   intelligence score. Task-cost is a *price-per-solved-unit index*, not dollars
   per task — only its ordering is meaningful.
-- **Fast-tier latency gate** — models with no measured AA throughput/latency are
-  dropped from the `fast` tier when AA data exists (skipped entirely offline).
+- **Optional fast-tier latency gate** — set `requireLatencyData: true` to drop
+  models with no measured AA throughput/latency when AA data exists. This is
+  disabled by default because the AA Free endpoint may omit performance metrics;
+  the gate is skipped entirely offline.
 - **Balanced re-home** — when balanced's top pick is also claimed by fast or
   powerful, balanced is re-assigned to the best task-cost runner-up from the
   fast/powerful pools that still passes balanced's own filters.
