@@ -17,14 +17,14 @@ Set up or re-target the four `routes`. Do **not** touch `rules`, `classifier`, `
 
 ## The Four Tiers
 
-Source of truth is `TIER_RUBRIC` in `src/types.ts`. Capability filters are applied *before* classification, and Jev is instructed to weigh context/image/thinking per tier (see `TIER_INSTRUCTIONS` in `src/tools.ts`).
+Source of truth is `TIER_RUBRIC` in `src/types.ts`. Capability filters are applied *before* classification; see `TIER_INSTRUCTIONS` in `src/catalog.ts` for tier-specific guidance.
 
 | Tier | Route | Intent | Default filters |
 |---|---|---|---|
-| cheap | `cheap-code` | low-risk mechanical work | ≥128k context |
-| fast | `fast` | routine coding, clear implementation | ≥100k context, measured AA latency |
-| balanced | `balanced` | context-aware judgment, review, tradeoffs | ≥200k context, images |
-| powerful | `powerful` | architecture, security, root-cause, cross-cutting | ≥500k context, thinking |
+| cheap | `cheap-code` | low-risk mechanical work | none |
+| fast | `fast` | routine coding, clear implementation | none (measured AA latency is optional) |
+| balanced | `balanced` | context-aware judgment, review, tradeoffs | images |
+| powerful | `powerful` | architecture, security, root-cause, cross-cutting | thinking |
 
 Expected cost ladder (per 1M in / 250k out at 4:1): cheap ≤ fast ≤ balanced ≤ powerful. Tiers that violate it need justification at the approval gate.
 

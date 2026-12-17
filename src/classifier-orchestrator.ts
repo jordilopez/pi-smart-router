@@ -154,7 +154,7 @@ export function buildClassifierContext(context: Context, features: PromptFeature
     "",
     "Heuristic signals from a keyword classifier (advisory only):",
     `codeLikelihood=${features.codeLikelihood.toFixed(2)} reasoningLikelihood=${features.reasoningLikelihood.toFixed(2)} ` +
-      `hasTools=${features.hasTools} contextTokens≈${features.contextTokens} promptTokens≈${estimateTokens(userMessage)}`,
+      `hasTools=${features.hasTools} contextTokens≈${features.classifierContextTokens ?? features.contextTokens} promptTokens≈${estimateTokens(userMessage)}`,
     "",
     `Reply with exactly one word: ${ALL_TIERS.join(" or ")}. No punctuation, no explanation.`,
   ].join("\n");

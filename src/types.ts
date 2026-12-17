@@ -198,6 +198,8 @@ export interface RawPromptFeatures {
 export interface PromptFeatures {
   promptTokens: number;
   contextTokens: number;
+  /** Skill-stripped context estimate used only for classification signals. */
+  classifierContextTokens?: number;
   codeLikelihood: number;
   reasoningLikelihood: number;
   keywordSignal: number;

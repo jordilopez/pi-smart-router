@@ -798,10 +798,10 @@ describe("defaultTierFilters / applyTierFilters", () => {
   ];
 
   it("returns the documented defaults per tier", () => {
-    expect(defaultTierFilters("cheap")).toEqual({ minContext: 128_000, requireThinking: false, requireImages: false });
-    expect(defaultTierFilters("fast")).toEqual({ minContext: 100_000, requireThinking: false, requireImages: false, requireLatencyData: false });
-    expect(defaultTierFilters("balanced")).toEqual({ minContext: 200_000, requireThinking: false, requireImages: true });
-    expect(defaultTierFilters("powerful")).toEqual({ minContext: 500_000, requireThinking: true, requireImages: false });
+    expect(defaultTierFilters("cheap")).toEqual({ requireThinking: false, requireImages: false });
+    expect(defaultTierFilters("fast")).toEqual({ requireThinking: false, requireImages: false, requireLatencyData: false });
+    expect(defaultTierFilters("balanced")).toEqual({ requireThinking: false, requireImages: true });
+    expect(defaultTierFilters("powerful")).toEqual({ requireThinking: true, requireImages: false });
   });
 
   it("fast allows latency-blind models by default", () => {
@@ -826,16 +826,10 @@ describe("defaultTierFilters / applyTierFilters", () => {
     expect(applyTierFilters("cheap", pool, undefined, metrics).length).toBe(2);
   });
 
-  it("cheap keeps small non-thinking models", () => {
-    const ids = applyTierFilters("cheap", models).map((m) => m.model);
-    expect(ids).toContain("c-pro"); // 1M context, passes 128k floor
-    expect(ids).not.toContain("tiny"); // 32k context below 128k floor
-    expect(ids).not.toContain("a-flash"); // 100k context below 128k floor
-  });
-
-  it("fast drops models below its context floor", () => {
-    const ids = applyTierFilters("fast", models).map((m) => m.model);
-    expect(ids).toEqual(["a-flash", "b-plus", "c-pro"]);
+  it("cheap and fast retain models regardless of context size", () => {
+    for (const tier of ["cheap", "fast"] as const) {
+      expect(applyTierFilters(tier, models).map((m) => m.model)).toEqual(["tiny", "a-flash", "b-plus", "c-pro"]);
+    }
   });
 
   it("balanced requires image support", () => {
@@ -843,18 +837,20 @@ describe("defaultTierFilters / applyTierFilters", () => {
     expect(ids).toEqual(["b-plus"]);
   });
 
-  it("powerful requires thinking and 500k context", () => {
+  it("powerful requires thinking", () => {
     const ids = applyTierFilters("powerful", models).map((m) => m.model);
     expect(ids).toEqual(["c-pro"]);
+    expect(applyTierFilters("powerful", [{ ...models[3], context: 1 }])).toHaveLength(1);
+    expect(applyTierFilters("balanced", [{ ...models[2], context: 1 }])).toHaveLength(1);
   });
 
   it("overrides merge on top of defaults", () => {
     const ids = applyTierFilters("balanced", models, { requireImages: false }).map((m) => m.model);
-    expect(ids).toEqual(["b-plus", "c-pro"]); // context floor still applies
+    expect(ids).toEqual(["tiny", "a-flash", "b-plus", "c-pro"]);
   });
 
   it("an override can relax every filter", () => {
-    expect(applyTierFilters("powerful", models, { minContext: 0, requireThinking: false }).length).toBe(4);
+    expect(applyTierFilters("powerful", models, { requireThinking: false }).length).toBe(4);
   });
 
   it("does not mutate the tier defaults", () => {
