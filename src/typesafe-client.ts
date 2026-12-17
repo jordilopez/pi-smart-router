@@ -58,7 +58,7 @@ export function buildTypesafeClassifierState(
       codeLikelihood: features.codeLikelihood,
       reasoningLikelihood: features.reasoningLikelihood,
       hasTools: features.hasTools,
-      contextTokens: features.contextTokens,
+      contextTokens: features.classifierContextTokens ?? features.contextTokens,
     }),
   };
 }

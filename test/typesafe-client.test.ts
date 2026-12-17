@@ -116,6 +116,11 @@ describe("buildTypesafeClassifierState", () => {
     expect(state.prompt).not.toContain("HUGE SKILL BODY");
   });
 
+  it("uses the classification context estimate rather than the compatibility estimate", () => {
+    const state = buildTypesafeClassifierState(makeContext(), { ...makeFeatures(), contextTokens: 50_000, classifierContextTokens: 100 });
+    expect(JSON.parse(state.heuristic_signals).contextTokens).toBe(100);
+  });
+
   it("uses a placeholder when the prompt is empty", () => {
     const context = makeContext({ messages: [{ role: "user", content: "   ", timestamp: 1 }] });
     const state = buildTypesafeClassifierState(context, makeFeatures());

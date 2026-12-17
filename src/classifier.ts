@@ -181,12 +181,16 @@ export function getLatestUserPrompt(context: Context): string {
   return msg ? stripInjectedSkillBlocks(messageText(msg)) : "";
 }
 
-/** Estimate whole-context tokens: system prompt, messages, tool calls/results, images. */
-export function estimateContextTokens(context: Context): number {
+/**
+ * Estimate tokens in the system prompt, messages, tool calls/results, and images.
+ * @param stripSkills Whether to exclude injected skill bodies from message text.
+ */
+export function estimateContextTokens(context: Context, stripSkills = false): number {
   let total = estimateTokens(context.systemPrompt ?? "");
 
   for (const msg of context.messages) {
-    total += estimateTokens(stripInjectedSkillBlocks(messageText(msg)));
+    const text = messageText(msg);
+    total += estimateTokens(stripSkills ? stripInjectedSkillBlocks(text) : text);
     total += messageImageCount(msg) * IMAGE_TOKEN_ESTIMATE;
 
     if (msg.role === "assistant") {
@@ -228,7 +232,6 @@ function countPattern(text: string, pattern: RegExp): number {
 /** Extract raw (un-normalized) features from the context. */
 export function extractRawFeatures(context: Context, config: ClassifierConfig): RawPromptFeatures {
   const maxPromptTokens = config.maxPromptTokens ?? DEFAULT_CLASSIFIER_CONFIG.maxPromptTokens;
-  const maxContextTokens = config.maxContextTokens ?? DEFAULT_CLASSIFIER_CONFIG.maxContextTokens;
 
   let promptText = getLatestUserPrompt(context);
   // Truncate prompt text for analysis to keep classification bounded.
@@ -236,7 +239,7 @@ export function extractRawFeatures(context: Context, config: ClassifierConfig): 
   if (promptText.length > maxPromptChars) promptText = promptText.slice(0, maxPromptChars);
 
   const promptTokens = estimateTokens(promptText);
-  const contextTokens = Math.min(estimateContextTokens(context), maxContextTokens);
+  const contextTokens = Math.min(estimateContextTokens(context, true), config.maxContextTokens ?? DEFAULT_CLASSIFIER_CONFIG.maxContextTokens);
 
   const lowerPrompt = promptText.toLowerCase();
 
@@ -328,7 +331,17 @@ export function normalizeFeatures(raw: RawPromptFeatures, config: ClassifierConf
 
 /** Extract and normalize features in one call. */
 export function classifyPrompt(context: Context, config: ClassifierConfig = {}): PromptFeatures {
-  return normalizeFeatures(extractRawFeatures(context, config), config);
+  const features = normalizeFeatures(extractRawFeatures(context, config), config);
+  const toolTokens = context.tools?.length ? estimateTokens(JSON.stringify(context.tools)) : 0;
+  let thinkingTokens = 0;
+  for (const msg of context.messages) {
+    if (msg.role === "assistant") {
+      for (const block of msg.content) {
+        if (block.type === "thinking") thinkingTokens += estimateTokens(block.thinking);
+      }
+    }
+  }
+  return { ...features, classifierContextTokens: features.contextTokens, contextTokens: estimateContextTokens(context) + toolTokens + thinkingTokens };
 }
 
 // ============================================================================

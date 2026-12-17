@@ -119,6 +119,16 @@ beforeEach(() => {
   systemOneMock.mockReset();
 });
 
+describe("smart-router-catalog", () => {
+  it("retains its independent minimum context filter", async () => {
+    const pi = fakePi();
+    registerTools(pi);
+    const catalog = pi.tools.find((t: any) => t.name === "smart-router-catalog");
+    const { details } = await catalog.execute("t1", { providers: ["hyper"], minContext: 500_000 }, NOOP_SIGNAL, vi.fn(), {});
+    expect(details.models.map((model: any) => model.model).sort()).toEqual(["a-flash", "c-pro"]);
+  });
+});
+
 describe("smart-router-setup-tiers", () => {
   it("returns assignments, routes, and warnings in one pass", async () => {
     primeJev(defaultAnswers());
@@ -156,10 +166,31 @@ describe("smart-router-setup-tiers", () => {
     primeJev(defaultAnswers());
     await run({ providers: ["hyper"] });
     const req = systemOneMock.mock.calls[0][0];
-    // powerful requires thinking + 500k context → only c-pro qualifies
+    // powerful requires thinking → only c-pro qualifies
     expect(Object.keys(req.questions.powerful.criteria)).toEqual(["hyper_c_pro"]);
-    // cheap (50k floor, no thinking/images) → a-flash and b-plus (c-pro excluded? c-pro has no images but cheap doesn't require them; c-pro qualifies: 1M context)
+    // cheap has no thinking or image requirements.
     expect(Object.keys(req.questions.cheap.criteria).sort()).toEqual(["hyper_a_flash", "hyper_b_plus", "hyper_c_pro"]);
+  });
+
+  it("passes low-context models to every eligible tier's classifier criteria", async () => {
+    execFileMock.mockImplementationOnce((_c, _a, _o, cb) => cb(null, { stdout: [
+      "provider  model  context  max-out  thinking  images",
+      "hyper  tiny  32K  8K  yes  yes",
+    ].join("\n") }));
+    const answer = tierAnswer("hyper_tiny", 0.9, { hyper_tiny: 0.9 });
+    primeJev({ cheap: answer, fast: answer, balanced: answer, powerful: answer });
+    await run({ providers: ["hyper"] });
+    const questions = systemOneMock.mock.calls[0][0].questions;
+    for (const tier of ["cheap", "fast", "balanced", "powerful"]) {
+      expect(Object.keys(questions[tier].criteria)).toContain("hyper_tiny");
+    }
+  });
+
+  it("does not expose minContext in tier overrides", () => {
+    const tiers = getTool().parameters.properties.tierOverrides.properties;
+    for (const tier of ["cheap", "fast", "balanced", "powerful"]) {
+      expect(tiers[tier].properties).not.toHaveProperty("minContext");
+    }
   });
 
   it("honors tierOverrides", async () => {

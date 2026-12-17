@@ -207,6 +207,10 @@ describe("isClassifierAvailable", () => {
 // ============================================================================
 
 describe("buildClassifierContext", () => {
+  it("uses the classification context estimate in its signal", () => {
+    const result = buildClassifierContext(makeContext(), features({ contextTokens: 50_000, classifierContextTokens: 100 }));
+    expect(result.systemPrompt).toContain("contextTokens≈100");
+  });
   it("includes recent conversation and the latest prompt", () => {
     const ctx = makeContext({
       messages: [

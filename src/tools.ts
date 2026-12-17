@@ -574,13 +574,12 @@ export function registerTools(pi: ExtensionAPI): void {
         tierOverrides: {
           type: "object",
           description:
-            "Per-tier filter overrides merged on top of defaults. Each key is a tier (cheap, fast, balanced, powerful); each value may set minContext (tokens), requireThinking (bool), requireImages (bool), or requireLatencyData (bool). Omit to use defaults: cheap 128k, fast 100k with latency gating disabled, balanced 200k+images, powerful 500k+thinking.",
+            "Per-tier filter overrides merged on top of defaults. Each key is a tier (cheap, fast, balanced, powerful); each value may set requireThinking, requireImages, or requireLatencyData. By default balanced requires images, powerful requires thinking, and latency gating is disabled.",
           properties: {
             cheap: {
               type: "object",
               description: "Partial TierFilters for cheap",
               properties: {
-                minContext: { type: "number", description: "Minimum context window in tokens" },
                 requireThinking: { type: "boolean", description: "Only thinking models eligible" },
                 requireImages: { type: "boolean", description: "Only image-capable models eligible" },
                 requireLatencyData: { type: "boolean", description: "Only models with measured AA latency (opt-in; not required by default)" },
@@ -590,7 +589,6 @@ export function registerTools(pi: ExtensionAPI): void {
               type: "object",
               description: "Partial TierFilters for fast",
               properties: {
-                minContext: { type: "number", description: "Minimum context window in tokens" },
                 requireThinking: { type: "boolean", description: "Only thinking models eligible" },
                 requireImages: { type: "boolean", description: "Only image-capable models eligible" },
                 requireLatencyData: { type: "boolean", description: "Only models with measured AA latency (opt-in; not required by default)" },
@@ -600,7 +598,6 @@ export function registerTools(pi: ExtensionAPI): void {
               type: "object",
               description: "Partial TierFilters for balanced",
               properties: {
-                minContext: { type: "number", description: "Minimum context window in tokens" },
                 requireThinking: { type: "boolean", description: "Only thinking models eligible" },
                 requireImages: { type: "boolean", description: "Only image-capable models eligible" },
                 requireLatencyData: { type: "boolean", description: "Only models with measured AA latency (opt-in; not required by default)" },
@@ -610,7 +607,6 @@ export function registerTools(pi: ExtensionAPI): void {
               type: "object",
               description: "Partial TierFilters for powerful",
               properties: {
-                minContext: { type: "number", description: "Minimum context window in tokens" },
                 requireThinking: { type: "boolean", description: "Only thinking models eligible" },
                 requireImages: { type: "boolean", description: "Only image-capable models eligible" },
                 requireLatencyData: { type: "boolean", description: "Only models with measured AA latency (opt-in; not required by default)" },

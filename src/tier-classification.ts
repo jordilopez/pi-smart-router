@@ -18,12 +18,10 @@ import { normalizeModelId, type AaModelMetrics } from "./aa-client.js";
 
 /**
  * Capability filters applied to a tier's candidate pool before classification.
- * Not all tiers need the same features: cheap/fast do not need huge context
- * windows or image support, while powerful needs thinking and large context.
+ * Not all tiers need the same features: balanced requires images and powerful
+ * requires thinking. Context compatibility is checked at runtime.
  */
 export interface TierFilters {
-  /** Minimum context window in tokens. 0 = no minimum. */
-  minContext: number;
   /** When true, only thinking models are eligible for this tier. */
   requireThinking: boolean;
   /** When true, models without image support are excluded from this tier. */
@@ -42,21 +40,20 @@ function hasLatencyData(metrics: AaModelMetrics | undefined): boolean {
 }
 
 /**
- * Sensible per-tier default filters. Cheap/fast tiers are cost-driven with
- * small context floors; measured AA latency is optional for fast because the
- * Free endpoint may omit performance metrics. Balanced needs a decent context
- * window and image support; powerful needs thinking and a large window.
+ * Sensible per-tier default filters. Measured AA latency is optional for fast
+ * because the Free endpoint may omit performance metrics. Balanced needs image
+ * support; powerful needs thinking.
  */
 export function defaultTierFilters(tier: RouteTier): TierFilters {
   switch (tier) {
     case "cheap":
-      return { minContext: 128_000, requireThinking: false, requireImages: false };
+      return { requireThinking: false, requireImages: false };
     case "fast":
-      return { minContext: 100_000, requireThinking: false, requireImages: false, requireLatencyData: false };
+      return { requireThinking: false, requireImages: false, requireLatencyData: false };
     case "balanced":
-      return { minContext: 200_000, requireThinking: false, requireImages: true };
+      return { requireThinking: false, requireImages: true };
     case "powerful":
-      return { minContext: 500_000, requireThinking: true, requireImages: false };
+      return { requireThinking: true, requireImages: false };
   }
 }
 
@@ -82,7 +79,6 @@ export function applyTierFilters(
   const gateLatency = f.requireLatencyData === true && aaMetrics !== undefined && aaMetrics.size > 0;
   return models.filter(
     (m) =>
-      m.context >= f.minContext &&
       (!f.requireThinking || m.thinking) &&
       (!f.requireImages || m.images) &&
       (!gateLatency || hasLatencyData(aaMetrics!.get(normalizeModelId(m.model)))),

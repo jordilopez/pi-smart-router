@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { checkModelCapabilities, classifierThresholds, resolveRoute, tierForScore } from "../src/route-resolver.js";
 import { RouterError } from "../src/types.js";
+import { classifyPrompt } from "../src/classifier.js";
 import type { PromptFeatures, RouteConfig, SmartRouterConfig } from "../src/types.js";
 import { FakeRegistry, makeContext, makeModel } from "./helpers.js";
 
@@ -57,6 +58,37 @@ describe("checkModelCapabilities", () => {
     const model = makeModel({ provider: "p", id: "m", contextWindow: 1000 });
     expect(checkModelCapabilities(model, features({ contextTokens: 801 }), route).compatible).toBe(false);
     expect(checkModelCapabilities(model, features({ contextTokens: 800 }), route).compatible).toBe(true);
+  });
+
+  it("rejects oversized contexts even when they exceed the classifier analysis cap", () => {
+    const model = makeModel({ provider: "p", id: "m", contextWindow: 128_000 });
+    const context = makeContext({ messages: [{ role: "user", content: "x".repeat(600_000), timestamp: 0 }] });
+    expect(checkModelCapabilities(model, classifyPrompt(context), route).compatible).toBe(false);
+  });
+
+  it("counts injected skill bodies when checking context compatibility", () => {
+    const model = makeModel({ provider: "p", id: "m", contextWindow: 32_000 });
+    const context = makeContext({ messages: [{ role: "user", content: `<skill name="large">${"x".repeat(120_000)}</skill>`, timestamp: 0 }] });
+    expect(checkModelCapabilities(model, classifyPrompt(context), route).compatible).toBe(false);
+  });
+
+  it("caps the classifier signal without capping compatibility", () => {
+    const context = makeContext({ messages: [{ role: "user", content: "x".repeat(120_000), timestamp: 0 }] });
+    const result = classifyPrompt(context, { maxContextTokens: 1000 });
+    expect(result.classifierContextTokens).toBe(1000);
+    expect(result.contextTokens).toBeGreaterThan(25_600);
+  });
+
+  it("counts tool definitions when checking context compatibility", () => {
+    const model = makeModel({ provider: "p", id: "m", contextWindow: 32_000 });
+    const context = makeContext({ tools: [{ name: "large", description: "x".repeat(120_000), parameters: { type: "object", properties: {} } }] });
+    expect(checkModelCapabilities(model, classifyPrompt(context), route).compatible).toBe(false);
+  });
+
+  it("counts prior thinking when checking context compatibility", () => {
+    const model = makeModel({ provider: "p", id: "m", contextWindow: 32_000 });
+    const context = makeContext({ messages: [{ role: "assistant", content: [{ type: "thinking", thinking: "x".repeat(120_000) }], api: "x", provider: "p", model: "m", usage: {} as never, stopReason: "stop", timestamp: 0 }] });
+    expect(checkModelCapabilities(model, classifyPrompt(context), route).compatible).toBe(false);
   });
 
   it("rejects explicit reasoning on non-reasoning models", () => {
