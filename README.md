@@ -81,6 +81,10 @@ The extension loads as plain TypeScript (Pi loads extensions via jiti) - no buil
 
 > **Note:** `pi-smart-router/auto` is a native pi virtual model: it is never contacted and declares no context limits — pi tracks and compacts against the **dispatched backend model's** limits (per physical model, per `/session` cost accounting).
 
+### Isolated Herdr subagents
+
+When Herdr Subagents requests provider extensions, the router supplies its installed entry point so isolated children can register `pi-smart-router/auto` even with extension discovery disabled. This also loads the router's tools in those children. Reload the parent Pi session after updating the extension.
+
 ### Selecting the router model
 
 ```sh
