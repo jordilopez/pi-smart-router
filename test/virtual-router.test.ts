@@ -16,7 +16,7 @@ function testConfig(overrides: Partial<SmartRouterConfig> = {}): SmartRouterConf
   return {
     ...BUILTIN_DEFAULTS,
     routes: {
-      fast: { model: "opencode-go/deepseek-v4-flash", reasoning: "preserve" },
+      spare: { model: "opencode-go/deepseek-v4-flash", reasoning: "preserve" },
       "cheap-code": { model: "opencode-go/mimo-v2.5", reasoning: "low" },
       balanced: { model: "opencode-go/gpt-5.6-luna", reasoning: "medium" },
       powerful: { model: "opencode-go/kimi-k3", reasoning: "high" },
@@ -31,7 +31,6 @@ function makeCtx(registry: FakeRegistry) {
 }
 
 function makeRequest(overrides: Record<string, unknown> = {}) {
-  const fast = makeModel({ provider: "opencode-go", id: "deepseek-v4-flash" });
   return {
     model: makeModel({ provider: "pi-smart-router", id: "auto" }),
     thinkingLevel: "medium" as const,
@@ -51,10 +50,10 @@ describe("routeRequest — reason: user", () => {
     shutdownRouterState();
   });
 
-  it("routes a simple prompt to the fast tier via heuristic thresholds", async () => {
+  it("routes a simple prompt to the cheap tier via heuristic thresholds", async () => {
     // Deterministic thresholds: any positive score lands in the cheap band.
     initializeRouterState({
-      config: testConfig({ classifier: { thresholds: { cheapMax: 1, simpleMax: 1, mediumMax: 1 } } }),
+      config: testConfig({ classifier: { thresholds: { cheapMax: 1, mediumMax: 1 } } }),
     });
     const registry = new FakeRegistry({
       models: [
@@ -72,7 +71,7 @@ describe("routeRequest — reason: user", () => {
   it("routes via the threshold band into the balanced route", async () => {
     // Deterministic thresholds: any positive score lands in the balanced band.
     initializeRouterState({
-      config: testConfig({ classifier: { thresholds: { cheapMax: 0, simpleMax: 0, mediumMax: 1 } } }),
+      config: testConfig({ classifier: { thresholds: { cheapMax: 0, mediumMax: 1 } } }),
     });
     const registry = new FakeRegistry({
       models: [
@@ -101,7 +100,7 @@ describe("routeRequest — reason: user", () => {
     // Deterministic thresholds: any positive score lands in the cheap band.
     initializeRouterState({
       config: testConfig({
-        classifier: { thresholds: { cheapMax: 1, simpleMax: 1, mediumMax: 1 } },
+        classifier: { thresholds: { cheapMax: 1, mediumMax: 1 } },
         rules: [{ id: "typos", priority: 10, match: { anyKeywords: ["typo"] }, route: "cheap-code" }],
       }),
     });
@@ -128,7 +127,7 @@ describe("routeRequest — reason: user", () => {
   it("a route with reasoning 'preserve' passes the selected level through", async () => {
     initializeRouterState({
       config: testConfig({
-        rules: [{ id: "docs", priority: 10, match: { anyKeywords: ["readme"] }, route: "fast" }],
+        rules: [{ id: "docs", priority: 10, match: { anyKeywords: ["readme"] }, route: "spare" }],
       }),
     });
     const registry = new FakeRegistry({
@@ -150,7 +149,7 @@ describe("routeRequest — reason: user", () => {
   it("returns a JSON-serializable router state describing the decision", async () => {
     // Deterministic thresholds: any positive score lands in the cheap band.
     initializeRouterState({
-      config: testConfig({ classifier: { thresholds: { cheapMax: 1, simpleMax: 1, mediumMax: 1 } } }),
+      config: testConfig({ classifier: { thresholds: { cheapMax: 1, mediumMax: 1 } } }),
     });
     const registry = new FakeRegistry({
       models: [makeModel({ provider: "opencode-go", id: "mimo-v2.5" })],
@@ -207,11 +206,10 @@ describe("routeRequest — reason: continuation", () => {
 
 describe("routeRequest — reason: retry", () => {
   const balancedModel = makeModel({ provider: "opencode-go", id: "gpt-5.6-luna" });
-  const fastModel = makeModel({ provider: "opencode-go", id: "deepseek-v4-flash" });
   const cheapModel = makeModel({ provider: "opencode-go", id: "mimo-v2.5" });
 
   function retryRegistry(): FakeRegistry {
-    return new FakeRegistry({ models: [balancedModel, fastModel, cheapModel] });
+    return new FakeRegistry({ models: [balancedModel, cheapModel] });
   }
 
   function failedMessage(errorMessage: string) {
@@ -247,7 +245,7 @@ describe("routeRequest — reason: retry", () => {
       makeCtx(retryRegistry()),
     );
     expect(route.model.id).not.toBe("gpt-5.6-luna");
-    expect(route.model.id).toBe("deepseek-v4-flash"); // first fallback: fast
+    expect(route.model.id).toBe("mimo-v2.5"); // first fallback: cheap-code
   });
 
   it("switches to the next fallback on a provider-overload failure", async () => {
@@ -258,7 +256,7 @@ describe("routeRequest — reason: retry", () => {
       }),
       makeCtx(retryRegistry()),
     );
-    expect(route.model.id).toBe("deepseek-v4-flash");
+    expect(route.model.id).toBe("mimo-v2.5");
   });
 
   it("sticks to the failed model on a transient failure", async () => {
@@ -310,10 +308,10 @@ describe("routeRequest — retry footer updates", () => {
     initializeRouterState({
       config: testConfig({
         routes: {
-          fast: { model: "opencode-go/deepseek-v4-flash", reasoning: "preserve" },
+          "cheap-code": { model: "opencode-go/deepseek-v4-flash", reasoning: "preserve" },
           balanced: { model: "opencode-go/gpt-5.6-luna", reasoning: "medium" },
         },
-        classifier: { thresholds: { cheapMax: 1, simpleMax: 1, mediumMax: 1 } },
+        classifier: { thresholds: { cheapMax: 1, mediumMax: 1 } },
       }),
       setStatus: (_key, text) => statuses.push(text),
     });
@@ -337,7 +335,7 @@ describe("routeRequest — retry footer updates", () => {
       makeCtx(registry),
     );
     expect(route.model.id).toBe("deepseek-v4-flash");
-    expect(statuses[statuses.length - 1]).toBe("⚡ fast · retry-fallback");
+    expect(statuses[statuses.length - 1]).toBe("🪙 cheap-code · retry-fallback");
   });
 });
 

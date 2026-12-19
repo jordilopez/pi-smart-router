@@ -8,7 +8,7 @@
  */
 
 import { TypeSafeClient } from "@typesafe-ai/sdk";
-import { type RouteTier } from "./types.js";
+import { ROUTE_TIERS, type RouteTier } from "./types.js";
 import { prepareClassifierRequest, slugify, type CatalogModel } from "./catalog.js";
 import { normalizeModelId, type AaModelMetrics } from "./aa-client.js";
 
@@ -40,16 +40,12 @@ function hasLatencyData(metrics: AaModelMetrics | undefined): boolean {
 }
 
 /**
- * Sensible per-tier default filters. Measured AA latency is optional for fast
- * because the Free endpoint may omit performance metrics. Balanced needs image
- * support; powerful needs thinking.
+ * Per-tier default filters. Balanced needs image support; powerful needs thinking.
  */
 export function defaultTierFilters(tier: RouteTier): TierFilters {
   switch (tier) {
     case "cheap":
       return { requireThinking: false, requireImages: false };
-    case "fast":
-      return { requireThinking: false, requireImages: false, requireLatencyData: false };
     case "balanced":
       return { requireThinking: false, requireImages: true };
     case "powerful":
@@ -90,7 +86,7 @@ export function applyTierFilters(
 // ============================================================================
 
 /** All routing tiers, ascending capability/cost order. */
-export const TIERS: RouteTier[] = ["cheap", "fast", "balanced", "powerful"];
+export const TIERS = ROUTE_TIERS;
 
 /** One tier's classification result from Jev. */
 export interface JevTierAssignment {
@@ -103,7 +99,7 @@ export interface JevTierAssignment {
   probabilities: Record<string, number>;
 }
 
-/** Result of the single Jev classification pass over all four tiers. */
+/** Result of the single Jev classification pass over all three tiers. */
 export interface JevTierResult {
   assignments: Record<RouteTier, JevTierAssignment>;
   /** Token usage reported by the API. Fields are `null` when the API does not report them. */
@@ -128,7 +124,7 @@ export interface JevTierOptions {
   narrow?: boolean;
   /** Jev model name. Default "jev-latest". */
   model?: string;
-  /** Abort the call after this many ms. Default 60_000 (four questions in one call). */
+  /** Abort the call after this many ms. Default 60_000 (three questions in one call). */
   timeoutMs?: number;
   /**
    * Explicit per-tier candidate pools (e.g. after applying per-tier capability
@@ -163,7 +159,7 @@ export function resetTierSetupClient(): void {
 }
 
 /**
- * Classify all four tiers in a single Jev call — one Choice question per tier,
+ * Classify all three tiers in a single Jev call — one Choice question per tier,
  * with the per-tier candidate pool as criteria. Takes Jev's first response
  * as-is: no sharpening re-runs. Low confidence is surfaced in the result and
  * left for the user to judge.
@@ -237,7 +233,7 @@ export async function jevTierClassification(
 // ============================================================================
 
 /** Tier capability rank for tie-breaking (higher = more capable). */
-const TIER_RANK: Record<RouteTier, number> = { cheap: 0, fast: 1, balanced: 2, powerful: 3 };
+const TIER_RANK: Record<RouteTier, number> = { cheap: 0, balanced: 1, powerful: 2 };
 
 /**
  * Resolve duplicate picks across tiers deterministically:
@@ -250,7 +246,7 @@ const TIER_RANK: Record<RouteTier, number> = { cheap: 0, fast: 1, balanced: 2, p
  *    claimed by a winner or an earlier loser. When `tierPools` is provided,
  *    fallbacks are additionally restricted to the tier's own filter pool, so a
  *    tier can never be re-homed to a candidate its capability filters exclude
- *    (e.g. the latency-gated fast tier). A loser with no candidate left stays
+ *    (e.g. a latency-gated tier). A loser with no candidate left stays
  *    unassigned (confidence 0).
  * 3. Uncontested picks never change.
  *

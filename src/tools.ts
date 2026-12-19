@@ -20,7 +20,7 @@ import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import type { RouteTier } from "./types.js";
-import { validateConfig } from "./config.js";
+import { normalizeLegacyConfig, parseConfig, validateConfig } from "./config.js";
 import { jevTierClassification, resolveCollisions, applyTierFilters, type JevTierAssignment, type TierFilters, TIERS } from "./tier-classification.js";
 import { getAaBenchmarks, buildAaMetricsMap, normalizeModelId, type AaModelMetrics } from "./aa-client.js";
 import { computeTaskCost } from "./aa-enrichment.js";
@@ -37,9 +37,9 @@ function modelSlug(model: CatalogModel): string {
 }
 
 /**
- * Re-home a collision-displaced balanced pick from the fast/powerful runner-up
+ * Re-home a collision-displaced balanced pick from the cheap/powerful runner-up
  * pool. Candidates must also pass balanced's own filters and must not be held by
- * cheap, fast, or powerful. No AA data or no eligible runner-ups leaves the
+ * cheap or powerful. No AA data or no eligible runner-ups leaves the
  * existing collision result unchanged.
  */
 export function rehomeBalancedFromRunnerUpPool(
@@ -64,7 +64,7 @@ export function rehomeBalancedFromRunnerUpPool(
     if (tier !== "balanced" && assignment.model) claimed.add(assignmentSlug(assignment)!);
   }
   const runnerUps = new Map<string, CatalogModel>();
-  for (const model of [...(tierPools.fast ?? []), ...(tierPools.powerful ?? [])]) {
+  for (const model of [...(tierPools.cheap ?? []), ...(tierPools.powerful ?? [])]) {
     const slug = modelSlug(model);
     if (balancedEligible.has(slug) && !claimed.has(slug)) runnerUps.set(slug, model);
   }
@@ -131,7 +131,7 @@ function loadConfig(configPath: string): any {
       routes: {},
       classifier: example.classifier || {},
       rules: example.rules || [],
-      fallbacks: example.fallbacks || ["fast", "cheap-code"],
+      fallbacks: example.fallbacks || ["cheap-code"],
     };
 
     // Copy non-comment keys from example routes
@@ -148,7 +148,6 @@ function loadConfig(configPath: string): any {
 /** Canonical route name for each tier. */
 const ROUTE_NAMES: Record<RouteTier, string> = {
   cheap: "cheap-code",
-  fast: "fast",
   balanced: "balanced",
   powerful: "powerful",
 };
@@ -198,7 +197,7 @@ function toTierAssignment(pick: {
 }
 
 /**
- * Classify one provider's catalog into the four tiers.
+ * Classify one provider's catalog into the three tiers.
  *
  * Returns the provider's route-shaped assignments plus the raw picks used for
  * cross-provider winner selection, or `null` when the provider has no models
@@ -359,7 +358,6 @@ async function setupTiersMultiProvider(
   const perProviderResults: Array<{ provider: string; assignments: TierAssignment[] }> = [];
   const perTier: Record<RouteTier, ProviderPick[]> = {
     cheap: [],
-    fast: [],
     balanced: [],
     powerful: [],
   };
@@ -386,7 +384,7 @@ async function setupTiersMultiProvider(
 }
 
 export function registerTools(pi: ExtensionAPI): void {
-  // Shared schema for route definitions (all four tiers have the same structure)
+  // Shared schema for route definitions.
   const routeSchema = {
     type: "object",
     properties: {
@@ -484,21 +482,17 @@ export function registerTools(pi: ExtensionAPI): void {
     name: "smart-router-update-routes",
     label: "Smart Router Update Routes",
     description:
-      "Updates the routes section of the global pi-smart-router config (~/.pi/agent/pi-smart-router.json) with the given tier assignments. Preserves all other config (version, defaultRoute, classifier, rules, fallbacks, observability). Validates the result before writing.",
+      "Updates the global pi-smart-router config (~/.pi/agent/pi-smart-router.json) with the three approved tier routes. Preserves other settings, except legacy fast route references and thresholds are migrated to cheap. Validates before writing.",
     promptSnippet: "Update the smart-router config with new tier assignments",
     parameters: {
       type: "object",
       properties: {
         routes: {
           type: "object",
-          description: "Route assignments for the four tiers",
-          properties: {
-            "cheap-code": routeSchema,
-            fast: routeSchema,
-            balanced: routeSchema,
-            powerful: routeSchema,
-          },
-          required: ["cheap-code", "fast", "balanced", "powerful"],
+          description: "Route assignments for the three tiers",
+          properties: Object.fromEntries(TIERS.map((tier) => [ROUTE_NAMES[tier], routeSchema])),
+          required: Object.values(ROUTE_NAMES),
+          additionalProperties: false,
         },
       },
       required: ["routes"],
@@ -507,6 +501,12 @@ export function registerTools(pi: ExtensionAPI): void {
       const { routes } = params as {
         routes: Record<string, { model: string; reasoning?: string }>;
       };
+
+      const names = Object.values(ROUTE_NAMES);
+      const unsupported = Object.keys(routes).filter((name) => !names.includes(name));
+      if (unsupported.length) throw new Error(`Unsupported tier routes: ${unsupported.join(", ")}`);
+      const missing = names.filter((name) => !Object.hasOwn(routes, name));
+      if (missing.length) throw new Error(`Missing tier routes: ${missing.join(", ")}`);
 
       // Reject unknown or malformed models before touching the config
       const modelErrors = validateRouteModels(routes, (provider, modelId) =>
@@ -520,10 +520,11 @@ export function registerTools(pi: ExtensionAPI): void {
       const projectConfigWarning = checkProjectConfig(ctx.cwd);
       const config = loadConfig(configPath);
 
-      // Replace only the routes section
+      // Remap the prior cheap alias while the old routes are still known.
+      // Check fields migration reads, not references the new routes can repair.
+      parseConfig({ ...config, routes }, configPath);
+      normalizeLegacyConfig(config, ROUTE_NAMES.cheap);
       config.routes = routes;
-
-      // Validate the config through the canonical validator
       validateConfig(config, "smart-router-update-routes tool");
 
       // Write the config
@@ -556,7 +557,7 @@ export function registerTools(pi: ExtensionAPI): void {
     name: "smart-router-setup-tiers",
     label: "Smart Router Setup Tiers",
     description:
-      "Classifies the Pi model catalog into the four smart-router tiers in one call. Single-provider path: fetch its catalog, apply per-tier capability filters (the fast tier can optionally require measured AA latency when AA data is available), ask TypeSafe Jev (one choice question per tier, single request), resolve duplicate picks deterministically inside each tier's pool, re-home a collision-displaced balanced pick from eligible fast/powerful runner-ups. Multi-provider path: classify each provider's catalog independently in its own Jev call, then pick the highest-confidence winner per tier (callers' `providers[]` order as tiebreak — first-listed provider wins when confidences match); all providers' results are returned in `perProviderResults` so the caller can see which provider won each tier. Either way, returns a proposed assignment with ready-to-write routes. Does NOT write the config — pass the returned routes to smart-router-update-routes after user approval. Takes Jev's first response as-is; low confidence is surfaced as a warning, never re-run.",
+      "Classifies the Pi model catalog into three smart-router tiers. Single-provider path: fetch its catalog, apply per-tier capability filters, and ask TypeSafe Jev (one choice question per tier, single request). The same model can be picked for different tiers. Multi-provider path: classify each provider's catalog independently in its own Jev call, then pick the highest-confidence winner per tier (callers' `providers[]` order as tiebreak — first-listed provider wins when confidences match); all providers' results are returned in `perProviderResults` so the caller can see which provider won each tier. Either way, returns a proposed assignment with ready-to-write routes. Does NOT write the config — pass the returned routes to smart-router-update-routes after user approval. Takes Jev's first response as-is; low confidence is surfaced as a warning, never re-run.",
     promptSnippet: "Classify models into tiers with Jev and propose routes",
     parameters: {
       type: "object",
@@ -573,21 +574,13 @@ export function registerTools(pi: ExtensionAPI): void {
         },
         tierOverrides: {
           type: "object",
+          additionalProperties: false,
           description:
-            "Per-tier filter overrides merged on top of defaults. Each key is a tier (cheap, fast, balanced, powerful); each value may set requireThinking, requireImages, or requireLatencyData. By default balanced requires images, powerful requires thinking, and latency gating is disabled.",
+            "Per-tier filter overrides merged on top of defaults. Each key is a tier (cheap, balanced, powerful); each value may set requireThinking, requireImages, or requireLatencyData. By default balanced requires images, powerful requires thinking, and latency gating is disabled.",
           properties: {
             cheap: {
               type: "object",
               description: "Partial TierFilters for cheap",
-              properties: {
-                requireThinking: { type: "boolean", description: "Only thinking models eligible" },
-                requireImages: { type: "boolean", description: "Only image-capable models eligible" },
-                requireLatencyData: { type: "boolean", description: "Only models with measured AA latency (opt-in; not required by default)" },
-              },
-            },
-            fast: {
-              type: "object",
-              description: "Partial TierFilters for fast",
               properties: {
                 requireThinking: { type: "boolean", description: "Only thinking models eligible" },
                 requireImages: { type: "boolean", description: "Only image-capable models eligible" },
@@ -629,8 +622,8 @@ export function registerTools(pi: ExtensionAPI): void {
         narrow?: boolean;
       };
 
-      // AA benchmark enrichment (fetched before per-provider classification so
-      // the fast tier can use measured latency). Never throws; registry-only on failure.
+      // AA benchmark enrichment for candidate descriptions and optional filters.
+      // Never throws; registry-only on failure.
       const warnings: string[] = [];
       const benchmarks = await getAaBenchmarks();
       if (process.env.AA_API_KEY && !benchmarks) {

@@ -52,11 +52,10 @@ function tierAnswer(choice: string, confidence: number, probabilities: Record<st
   return { type: "choice", choice, confidence, probabilities };
 }
 
-/** Default Jev answers: cheap/fast→a-flash, balanced→b-plus, powerful→c-pro. */
+/** Default Jev answers: cheap→a-flash, balanced→b-plus, powerful→c-pro. */
 function defaultAnswers() {
   return {
     cheap: tierAnswer("hyper_a_flash", 0.9, { hyper_a_flash: 0.9, hyper_b_plus: 0.1 }),
-    fast: tierAnswer("hyper_a_flash", 0.7, { hyper_a_flash: 0.7, hyper_b_plus: 0.2 }),
     balanced: tierAnswer("hyper_b_plus", 0.85, { hyper_b_plus: 0.85, hyper_a_flash: 0.1 }),
     powerful: tierAnswer("hyper_c_pro", 0.95, { hyper_c_pro: 0.95 }),
   };
@@ -134,14 +133,11 @@ describe("smart-router-setup-tiers", () => {
     primeJev(defaultAnswers());
     const { details } = await run({ providers: ["hyper"] });
 
-    expect(details.assignments).toHaveLength(4);
+    expect(details.assignments).toHaveLength(3);
     const byTier = Object.fromEntries(details.assignments.map((a: any) => [a.tier, a]));
     expect(byTier.cheap.model).toBe("hyper/a-flash");
     expect(byTier.powerful.model).toBe("hyper/c-pro");
-    // The same model may intentionally serve multiple tiers when Jev selects
-    // it independently; setup no longer forces artificial uniqueness.
-    expect(byTier.fast.collisionResolved).toBe(false);
-    expect(byTier.fast.model).toBe("hyper/a-flash");
+    expect(byTier.balanced.model).toBe("hyper/b-plus");
     // Routes payload is ready for update-routes
     expect(details.routes["cheap-code"]).toEqual({
       model: "hyper/a-flash",
@@ -154,12 +150,13 @@ describe("smart-router-setup-tiers", () => {
     expect(Array.isArray(details.warnings)).toBe(true);
   });
 
-  it("makes exactly one Jev call for all four tiers", async () => {
+  it("makes exactly one Jev call for the three supported tiers", async () => {
     primeJev(defaultAnswers());
-    await run({ providers: ["hyper"] });
+    const { details } = await run({ providers: ["hyper"] });
     expect(systemOneMock).toHaveBeenCalledTimes(1);
     const req = systemOneMock.mock.calls[0][0];
-    expect(Object.keys(req.questions).sort()).toEqual(["balanced", "cheap", "fast", "powerful"]);
+    expect(Object.keys(req.questions).sort()).toEqual(["balanced", "cheap", "powerful"]);
+    expect(Object.keys(details.routes).sort()).toEqual(["balanced", "cheap-code", "powerful"]);
   });
 
   it("applies per-tier filters: models failing a tier's pool never reach its criteria", async () => {
@@ -178,17 +175,18 @@ describe("smart-router-setup-tiers", () => {
       "hyper  tiny  32K  8K  yes  yes",
     ].join("\n") }));
     const answer = tierAnswer("hyper_tiny", 0.9, { hyper_tiny: 0.9 });
-    primeJev({ cheap: answer, fast: answer, balanced: answer, powerful: answer });
+    primeJev({ cheap: answer, balanced: answer, powerful: answer });
     await run({ providers: ["hyper"] });
     const questions = systemOneMock.mock.calls[0][0].questions;
-    for (const tier of ["cheap", "fast", "balanced", "powerful"]) {
+    for (const tier of ["cheap", "balanced", "powerful"]) {
       expect(Object.keys(questions[tier].criteria)).toContain("hyper_tiny");
     }
   });
 
   it("does not expose minContext in tier overrides", () => {
     const tiers = getTool().parameters.properties.tierOverrides.properties;
-    for (const tier of ["cheap", "fast", "balanced", "powerful"]) {
+    expect(Object.keys(tiers)).toEqual(["cheap", "balanced", "powerful"]);
+    for (const tier of ["cheap", "balanced", "powerful"]) {
       expect(tiers[tier].properties).not.toHaveProperty("minContext");
     }
   });
@@ -245,9 +243,7 @@ describe("smart-router-setup-tiers", () => {
       ],
     };
     const answers = {
-      // fast beats balanced for a-flash (0.8 > 0.7) → balanced is the loser.
       cheap: tierAnswer("hyper_a_flash", 0.95, { hyper_a_flash: 0.95 }),
-      fast: tierAnswer("hyper_a_flash", 0.8, { hyper_a_flash: 0.8, hyper_b_plus: 0.12, hyper_d_general: 0.04 }),
       balanced: tierAnswer("hyper_a_flash", 0.7, { hyper_a_flash: 0.7, hyper_b_plus: 0.1, hyper_d_general: 0.08 }),
       powerful: tierAnswer("hyper_c_pro", 0.95, { hyper_c_pro: 0.95 }),
     };
@@ -277,10 +273,9 @@ describe("smart-router-setup-tiers", () => {
     aaBenchmarksMock = null;
     const byTier = Object.fromEntries(details.assignments.map((a: any) => [a.tier, a]));
     expect(byTier.cheap.model).toBe("hyper/a-flash");
-    expect(byTier.fast.model).toBe("hyper/a-flash");
     expect(byTier.balanced.model).toBe("hyper/a-flash");
     expect(byTier.powerful.model).toBe("hyper/c-pro");
-    expect(byTier.fast.collisionResolved).toBe(false);
+    expect(byTier.cheap.collisionResolved).toBe(false);
     expect(byTier.balanced.collisionResolved).toBe(false);
     expect(byTier.balanced.confidence).toBeCloseTo(0.7);
   });
@@ -294,7 +289,7 @@ describe("smart-router-setup-tiers", () => {
 
   it("classifies each provider separately and picks the highest-confidence winner per tier", async () => {
     // Two providers with disjoint catalogs and per-provider Jev calls.
-    // Provider A wins cheap and balanced; provider B wins fast and powerful.
+    // Provider A wins cheap and balanced; provider B wins powerful.
     // The flat `assignments` array should surface winners per tier; the
     // `perProviderResults` should expose both providers' classifications.
     let currentProvider = "provider-a";
@@ -322,11 +317,6 @@ describe("smart-router-setup-tiers", () => {
           currentProvider === "provider-a" ? "provider_a_x" : "provider_b_x",
           0.9, {},
         ),
-        fast: tierAnswer(
-          currentProvider === "provider-a" ? "provider_a_y" : "provider_b_y",
-          currentProvider === "provider-a" ? 0.2 : 0.8,
-          {},
-        ),
         balanced: tierAnswer(
           currentProvider === "provider-a" ? "provider_a_z" : "provider_b_z",
           currentProvider === "provider-a" ? 0.85 : 0.7,
@@ -346,20 +336,19 @@ describe("smart-router-setup-tiers", () => {
     // Jev was called once per provider — two calls total.
     expect(systemOneMock).toHaveBeenCalledTimes(2);
 
-    // perProviderResults: one block per provider, four tier entries each.
+    // perProviderResults: one block per provider, three tier entries each.
     expect(details.perProviderResults).toBeDefined();
     expect(details.perProviderResults).toHaveLength(2);
+    for (const provider of details.perProviderResults) expect(provider.assignments).toHaveLength(3);
 
     // flat assignments reflects max-confidence winner per tier.
     const byTier = Object.fromEntries(details.assignments.map((a: any) => [a.tier, a]));
     expect(byTier.cheap.model).toBe("provider-a/x");
-    expect(byTier.fast.model).toBe("provider-b/y");
     expect(byTier.balanced.model).toBe("provider-a/z");
     expect(byTier.powerful.model).toBe("provider-b/w");
 
     // routes payload mirrors the flat assignments.
     expect(details.routes["cheap-code"].model).toBe("provider-a/x");
-    expect(details.routes.fast.model).toBe("provider-b/y");
     expect(details.routes.balanced.model).toBe("provider-a/z");
     expect(details.routes.powerful.model).toBe("provider-b/w");
   });
@@ -389,7 +378,6 @@ describe("smart-router-setup-tiers", () => {
     systemOneMock.mockImplementation(async () => ({
       answers: {
         cheap: tierAnswer(currentProvider === "alpha" ? "alpha_x" : "beta_x", 0.7, {}),
-        fast: tierAnswer(currentProvider === "alpha" ? "alpha_y" : "beta_y", 0.7, {}),
         balanced: tierAnswer(currentProvider === "alpha" ? "alpha_z" : "beta_z", 0.7, {}),
         powerful: tierAnswer(currentProvider === "alpha" ? "alpha_w" : "beta_w", 0.7, {}),
       },
@@ -400,7 +388,6 @@ describe("smart-router-setup-tiers", () => {
 
     const byTier = Object.fromEntries(details.assignments.map((a: any) => [a.tier, a]));
     expect(byTier.cheap.model).toBe("alpha/x");
-    expect(byTier.fast.model).toBe("alpha/y");
     expect(byTier.balanced.model).toBe("alpha/z");
     expect(byTier.powerful.model).toBe("alpha/w");
   });
@@ -431,7 +418,6 @@ describe("smart-router-setup-tiers", () => {
     systemOneMock.mockImplementation(async () => ({
       answers: {
         cheap: tierAnswer(currentProvider === "alpha" ? "alpha_x" : "beta_x", 0.7, {}),
-        fast: tierAnswer(currentProvider === "alpha" ? "alpha_y" : "beta_y", 0.7, {}),
         balanced: tierAnswer(currentProvider === "alpha" ? "alpha_z" : "beta_z", 0.7, {}),
         powerful: tierAnswer(currentProvider === "alpha" ? "alpha_w" : "beta_w", 0.7, {}),
       },
@@ -442,7 +428,6 @@ describe("smart-router-setup-tiers", () => {
 
     const byTier = Object.fromEntries(details.assignments.map((a: any) => [a.tier, a]));
     expect(byTier.cheap.model).toBe("beta/x");
-    expect(byTier.fast.model).toBe("beta/y");
     expect(byTier.balanced.model).toBe("beta/z");
     expect(byTier.powerful.model).toBe("beta/w");
   });

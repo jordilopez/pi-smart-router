@@ -13,9 +13,9 @@ import type { RouteDecision } from "../src/types.js";
 
 function makeDecision(overrides: Partial<RouteDecision> = {}): RouteDecision {
   return {
-    route: "fast",
-    backendModel: "opencode-go/deepseek-v4-flash",
-    routeConfig: BUILTIN_DEFAULTS.routes.fast,
+    route: "cheap-code",
+    backendModel: BUILTIN_DEFAULTS.routes["cheap-code"].model,
+    routeConfig: BUILTIN_DEFAULTS.routes["cheap-code"],
     reason: "threshold",
     complexityScore: 0.25,
     isFallback: false,
@@ -26,7 +26,7 @@ function makeDecision(overrides: Partial<RouteDecision> = {}): RouteDecision {
 
 describe("formatTierStatus", () => {
   it("shows the tier glyph and route name for a threshold decision", () => {
-    expect(formatTierStatus(makeDecision())).toBe("⚡ fast");
+    expect(formatTierStatus(makeDecision())).toBe("🪙 cheap-code");
   });
 
   it("omits the source for threshold decisions (the default path)", () => {
@@ -45,7 +45,7 @@ describe("formatTierStatus", () => {
 
   it("names default/fallback reasons", () => {
     expect(formatTierStatus(makeDecision({ reason: "default", route: "balanced" }))).toBe("🎯 balanced · default");
-    expect(formatTierStatus(makeDecision({ reason: "fallback", route: "fast", isFallback: true }))).toBe("⚡ fast · fallback");
+    expect(formatTierStatus(makeDecision({ reason: "fallback", route: "cheap-code", isFallback: true }))).toBe("🪙 cheap-code · fallback");
   });
 
   it("uses the built-in glyph for standard route names", () => {

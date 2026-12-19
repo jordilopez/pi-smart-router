@@ -2,7 +2,7 @@
  * Classifier orchestration for the Smart Router.
  *
  * When `classifier.model` is configured, that backend classifies every new turn
- * into a routing tier (cheap/fast/balanced/powerful). Its verdict is final —
+ * into a routing tier (cheap/balanced/powerful). Its verdict is final —
  * rules do not apply when it succeeds (classifier-first, enforced by the route
  * handler via `skipRules`). When no model is configured, the router falls back
  * to the heuristic score and this module is never called.
@@ -18,7 +18,7 @@
 import type { Api, AssistantMessageEvent, Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { buildStreamOptions, createDelegationModel, parseModelRef, resolveBackend } from "./backend.js";
 import { buildTranscript, estimateTokens } from "./classifier.js";
-import { DEFAULT_CLASSIFIER_CONFIG, TIER_RUBRIC } from "./types.js";
+import { DEFAULT_CLASSIFIER_CONFIG, ROUTE_TIERS, TIER_RUBRIC } from "./types.js";
 import { typesafeClassify } from "./typesafe-client.js";
 import type { ClassifierStats } from "./typesafe-client.js";
 import type {
@@ -35,9 +35,6 @@ export const ROUTER_PROVIDER_ID = "pi-smart-router";
 
 /** The TypeSafe provider prefix - routes to the @typesafe-ai/sdk directly. */
 export const TYPESAFE_PROVIDER_PREFIX = "typesafe-ai";
-
-/** All routing tiers, in ascending capability/cost order. */
-const ALL_TIERS: RouteTier[] = ["cheap", "fast", "balanced", "powerful"];
 
 /** Whether a model ref targets the TypeSafe / Jev SDK directly. */
 export function isTypesafeModelRef(modelRef: string): boolean {
@@ -128,7 +125,7 @@ export function isClassifierBackendAvailable(
   return true;
 }
 
-/** Build the classifier's context: the four-tier rubric as system prompt, and a
+/** Build the classifier's context: the routing-tier rubric as system prompt, and a
  * single user message containing a bounded recent transcript plus the latest
  * user prompt (built via the shared `buildTranscript` helper). */
 export function buildClassifierContext(context: Context, features: PromptFeatures): Context {
@@ -149,14 +146,14 @@ export function buildClassifierContext(context: Context, features: PromptFeature
   const systemPrompt = [
     "You are a request complexity classifier for a coding assistant.",
     "Classify the LATEST USER REQUEST into exactly one tier:",
-    ...ALL_TIERS.map((tier) => `- "${tier}": ${TIER_RUBRIC[tier]}.`),
+    ...ROUTE_TIERS.map((tier) => `- "${tier}": ${TIER_RUBRIC[tier]}.`),
     "The transcript is context only; classify the latest request, but use the transcript to recognize work that needs care.",
     "",
     "Heuristic signals from a keyword classifier (advisory only):",
     `codeLikelihood=${features.codeLikelihood.toFixed(2)} reasoningLikelihood=${features.reasoningLikelihood.toFixed(2)} ` +
       `hasTools=${features.hasTools} contextTokens≈${features.classifierContextTokens ?? features.contextTokens} promptTokens≈${estimateTokens(userMessage)}`,
     "",
-    `Reply with exactly one word: ${ALL_TIERS.join(" or ")}. No punctuation, no explanation.`,
+    `Reply with exactly one word: ${ROUTE_TIERS.join(" or ")}. No punctuation, no explanation.`,
   ].join("\n");
 
   return {
@@ -176,7 +173,9 @@ export function buildClassifierContext(context: Context, features: PromptFeature
  */
 export function parseVerdict(raw: string): RouteTier | null {
   const lower = raw.toLowerCase();
-  const found = ALL_TIERS.filter((tier) => new RegExp(`\\b${tier}\\b`).test(lower));
+  // A retired label must not make a mixed verdict like "fast balanced" valid.
+  if (/\bfast\b/.test(lower)) return null;
+  const found = ROUTE_TIERS.filter((tier) => new RegExp(`\\b${tier}\\b`).test(lower));
   return found.length === 1 ? found[0] : null;
 }
 
