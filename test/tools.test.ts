@@ -126,8 +126,8 @@ describe("prepareClassifierRequest", () => {
 
   it("builds exactly one Choice question per tier with shared criteria", () => {
     const { questions } = prepareClassifierRequest(models);
-    expect(Object.keys(questions).sort()).toEqual(["balanced", "cheap", "fast", "powerful"]);
-    for (const tier of ["cheap", "fast", "balanced", "powerful"]) {
+    expect(Object.keys(questions).sort()).toEqual(["balanced", "cheap", "powerful"]);
+    for (const tier of ["cheap", "balanced", "powerful"]) {
       expect(questions[tier].type).toBe("choice");
       expect(questions[tier].instructions).toContain(tier);
       expect(Object.keys(questions[tier].criteria).sort()).toEqual([
@@ -200,7 +200,7 @@ describe("narrowPool", () => {
   ];
 
   it("caps every tier's pool at 8 entries", () => {
-    for (const tier of ["cheap", "fast", "balanced", "powerful"] as const) {
+    for (const tier of ["cheap", "balanced", "powerful"] as const) {
       expect(narrowPool(tier, pool).length).toBeLessThanOrEqual(8);
     }
   });
@@ -230,7 +230,7 @@ describe("narrowPool", () => {
   });
 });
 
-describe("pricing (cost-aware cheap/fast)", () => {
+describe("pricing (tier ranking)", () => {
   it("modelDescription includes $/M pricing when present", () => {
     const m: CatalogModel = {
       provider: "hyper", model: "qwen3.8-flash", context: 1_000_000, maxOut: 128_000,
@@ -261,15 +261,14 @@ describe("pricing (cost-aware cheap/fast)", () => {
     expect(ids.indexOf("qwen3.8-27b")).toBeLessThan(ids.indexOf("kimi-k3"));
   });
 
-  it("prepareClassifierRequest adds a cost clause to cheap/fast only when pricing is present", () => {
+  it("prepareClassifierRequest adds a cost clause to each tier when pricing is present", () => {
     const withPricing: CatalogModel[] = [
       { provider: "hyper", model: "a-flash", context: 1_000_000, maxOut: 64_000, thinking: true, images: true, costIn: 0.1, costOut: 0.4 },
       { provider: "hyper", model: "b-pro", context: 1_000_000, maxOut: 64_000, thinking: true, images: false, costIn: 2, costOut: 6 },
     ];
     const { questions } = prepareClassifierRequest(withPricing);
     expect(questions.cheap.instructions).toContain("cost-sensitive");
-    // Fast is latency-driven; the per-token price clause is still added when pricing exists.
-    expect(questions.fast.instructions).toContain("per-token price");
+    expect(questions.cheap.instructions).toContain("per-token price");
     // Balanced/powerful are cost-ranked too, so the clause applies there as well.
     expect(questions.balanced.instructions).toContain("per-token price");
     expect(questions.powerful.instructions).toContain("per-token price");
@@ -284,7 +283,6 @@ describe("pricing (cost-aware cheap/fast)", () => {
     const { questions } = prepareClassifierRequest(noPricing);
     // The per-token price comparison is only added when pricing data exists.
     expect(questions.cheap.instructions).not.toContain("per-token price");
-    expect(questions.fast.instructions).not.toContain("per-token price");
   });
 });
 
@@ -326,10 +324,9 @@ describe("tier-specific instructions (Task 7)", () => {
     expect(questions.cheap.instructions).toContain("over-powered");
   });
 
-  it("fast instruction warns against heavy reasoning models", () => {
+  it("cheap model guidance covers routine coding", () => {
     const { questions } = prepareClassifierRequest(models);
-    expect(questions.fast.instructions).toContain("low latency");
-    expect(questions.fast.instructions).toContain("Do not pick a heavy reasoning");
+    expect(questions.cheap.instructions).toContain("routine coding");
   });
 
   it("balanced instruction mentions general-purpose capability", () => {
@@ -345,14 +342,14 @@ describe("tier-specific instructions (Task 7)", () => {
     expect(questions.powerful.instructions).toContain("cost is a real signal");
   });
 
-  it("all four tiers have distinct instructions", () => {
+  it("all three tiers have distinct instructions", () => {
     const { questions } = prepareClassifierRequest(models);
-    const instrs = ["cheap", "fast", "balanced", "powerful"].map(
+    const instrs = ["cheap", "balanced", "powerful"].map(
       (t) => questions[t].instructions,
     );
     // No two tiers should have identical instructions.
     const unique = new Set(instrs);
-    expect(unique.size).toBe(4);
+    expect(unique.size).toBe(3);
   });
 });
 
@@ -416,7 +413,7 @@ describe("positioningClause composition (family + tier)", () => {
       thinking: true, images: true,
     };
     expect(positioningClause(m)).toContain("Zhipu GLM model");
-    expect(positioningClause(m)).toContain("lightweight, fast tier");
+    expect(positioningClause(m)).toContain("lightweight variant");
   });
 
   it("returns family-only when no tier pattern matches", () => {
@@ -455,7 +452,7 @@ describe("prepareClassifierRequest (narrow: true)", () => {
 
   it("cuts each tier's criteria to at most 8 entries", () => {
     const { questions } = prepareClassifierRequest(pool, { narrow: true });
-    for (const tier of ["cheap", "fast", "balanced", "powerful"]) {
+    for (const tier of ["cheap", "balanced", "powerful"]) {
       expect(Object.keys(questions[tier].criteria).length).toBeLessThanOrEqual(8);
     }
   });
@@ -463,14 +460,14 @@ describe("prepareClassifierRequest (narrow: true)", () => {
   it("enriches descriptions with a positioning clause", () => {
     const { state } = prepareClassifierRequest(pool, { narrow: true });
     expect(state["hyper_deepseek_v4_pro"]).toContain("flagship/reasoning tier");
-    expect(state["hyper_glm_5_3_flash"]).toContain("lightweight, fast tier");
+    expect(state["hyper_glm_5_3_flash"]).toContain("lightweight variant");
   });
 
   it("keeps state as the union of the narrowed pools and includes powerful's strongest", () => {
     const { state, questions } = prepareClassifierRequest(pool, { narrow: true });
     const stateIds = Object.keys(state).sort();
     const union = new Set<string>();
-    for (const tier of ["cheap", "fast", "balanced", "powerful"]) {
+    for (const tier of ["cheap", "balanced", "powerful"]) {
       for (const id of Object.keys(questions[tier].criteria)) union.add(id);
     }
     expect(stateIds).toEqual([...union].sort());
@@ -484,15 +481,14 @@ describe("prepareClassifierRequest (narrow: true)", () => {
     // spec-only descriptions, no positioning clause
     expect(baseline.state["hyper_deepseek_v4_pro"]).not.toContain("flagship");
     // full pool shared by every tier
-    for (const tier of ["cheap", "fast", "balanced", "powerful"]) {
+    for (const tier of ["cheap", "balanced", "powerful"]) {
       expect(Object.keys(baseline.questions[tier].criteria).sort()).toEqual(Object.keys(baseline.state).sort());
     }
   });
 });
 
 describe("rehomeBalancedFromRunnerUpPool", () => {
-  const cheapWinner: CatalogModel = { provider: "p", model: "cheap", context: 256_000, maxOut: 8_000, thinking: false, images: false };
-  const fastWinner: CatalogModel = { provider: "p", model: "fast-winner", context: 1_000_000, maxOut: 64_000, thinking: false, images: true, costIn: 1, costOut: 1 };
+  const routineWinner: CatalogModel = { provider: "p", model: "routine-winner", context: 1_000_000, maxOut: 64_000, thinking: false, images: true, costIn: 1, costOut: 1 };
   const powerfulWinner: CatalogModel = { provider: "p", model: "power-winner", context: 1_000_000, maxOut: 64_000, thinking: true, images: true, costIn: 1, costOut: 1 };
   const valueWinner: CatalogModel = { provider: "p", model: "value-winner", context: 1_000_000, maxOut: 64_000, thinking: true, images: true, costIn: 0.2, costOut: 0.2 };
   const otherRunner: CatalogModel = { provider: "p", model: "other-runner", context: 1_000_000, maxOut: 64_000, thinking: true, images: true, costIn: 1, costOut: 1 };
@@ -509,16 +505,15 @@ describe("rehomeBalancedFromRunnerUpPool", () => {
     ],
   });
 
-  /** Canonical "balanced was displaced by fast" scene; tests override the details. */
+  /** Canonical "balanced was displaced by cheap" scene; tests override the details. */
   function displacedScene(
     initialBalancedProbabilities: Record<string, number>,
     overrides?: { resolvedBalanced?: JevTierAssignment; initialBalanced?: JevTierAssignment },
   ) {
     const initialBalanced =
-      overrides?.initialBalanced ?? asg("balanced", fastWinner, 0.8, initialBalancedProbabilities);
+      overrides?.initialBalanced ?? asg("balanced", routineWinner, 0.8, initialBalancedProbabilities);
     const resolved = {
-      cheap: asg("cheap", cheapWinner, 0.9, {}),
-      fast: asg("fast", fastWinner, 0.8, {}),
+      cheap: asg("cheap", routineWinner, 0.9, {}),
       balanced: overrides?.resolvedBalanced ?? asg("balanced", otherRunner, 0.2, initialBalancedProbabilities),
       powerful: asg("powerful", powerfulWinner, 0.9, {}),
     };
@@ -527,10 +522,10 @@ describe("rehomeBalancedFromRunnerUpPool", () => {
 
   it("keeps the collision-outcome confidence when Jev never scored the runner-up", () => {
     // Only the contested pick was scored; the re-home target is absent.
-    const { initialBalanced, resolved } = displacedScene({ [slugify("p/fast-winner")]: 0.8 });
+    const { initialBalanced, resolved } = displacedScene({ [slugify("p/routine-winner")]: 0.8 });
     const pools = {
-      fast: [fastWinner, valueWinner, otherRunner],
-      balanced: [fastWinner, valueWinner, otherRunner],
+      cheap: [routineWinner, valueWinner, otherRunner],
+      balanced: [routineWinner, valueWinner, otherRunner],
       powerful: [powerfulWinner, valueWinner],
     };
 
@@ -540,16 +535,15 @@ describe("rehomeBalancedFromRunnerUpPool", () => {
     expect(result.confidence).toBe(0.2);
   });
 
-  it("re-homes displaced balanced to best task-cost eligible fast/powerful runner-up", () => {
+  it("re-homes displaced balanced to best task-cost eligible cheap/powerful runner-up", () => {
     const { initialBalanced, resolved } = displacedScene({
-      [slugify("p/fast-winner")]: 0.8,
+      [slugify("p/routine-winner")]: 0.8,
       [slugify("p/value-winner")]: 0.3,
       [slugify("p/other-runner")]: 0.2,
     });
     const pools = {
-      cheap: [cheapWinner],
-      fast: [fastWinner, valueWinner, otherRunner, notBalancedEligible],
-      balanced: [fastWinner, valueWinner, otherRunner],
+      cheap: [routineWinner, valueWinner, otherRunner, notBalancedEligible],
+      balanced: [routineWinner, valueWinner, otherRunner],
       powerful: [powerfulWinner, valueWinner, otherRunner, notBalancedEligible],
     };
 
@@ -561,8 +555,7 @@ describe("rehomeBalancedFromRunnerUpPool", () => {
   it("leaves balanced unchanged when Jev's pick was not displaced", () => {
     const balanced = asg("balanced", valueWinner, 0.8, {});
     const resolved = {
-      cheap: asg("cheap", cheapWinner, 0.9, {}),
-      fast: asg("fast", fastWinner, 0.8, {}),
+      cheap: asg("cheap", routineWinner, 0.9, {}),
       balanced,
       powerful: asg("powerful", powerfulWinner, 0.9, {}),
     };
@@ -576,7 +569,7 @@ describe("rehomeBalancedFromRunnerUpPool", () => {
 
   it("falls back to the existing collision result when the runner-up pool is empty", () => {
     const { initialBalanced, resolved } = displacedScene({});
-    const result = rehomeBalancedFromRunnerUpPool(initialBalanced, resolved, { balanced: [], fast: [], powerful: [] }, aaMetrics);
+    const result = rehomeBalancedFromRunnerUpPool(initialBalanced, resolved, { balanced: [], cheap: [], powerful: [] }, aaMetrics);
     expect(result).toBe(resolved.balanced);
   });
 });
@@ -597,8 +590,7 @@ describe("resolveCollisions", () => {
   it("passes through when there are no collisions", () => {
     const input = {
       cheap: asg("cheap", models[0], 0.9, {}),
-      fast: asg("fast", models[1], 0.8, {}),
-      balanced: asg("balanced", models[1], 0.7, {}), // same as fast — collision
+      balanced: asg("balanced", models[1], 0.7, {}),
       powerful: asg("powerful", models[2], 0.95, {}),
     };
     const out = resolveCollisions(input, models);
@@ -609,57 +601,52 @@ describe("resolveCollisions", () => {
   it("keeps the model in the higher-confidence tier", () => {
     const input = {
       cheap: asg("cheap", models[0], 0.9, { [slug(models[0])]: 0.9, [slug(models[1])]: 0.1 }),
-      fast: asg("fast", models[0], 0.6, { [slug(models[0])]: 0.6, [slug(models[3])]: 0.3 }),
-      balanced: asg("balanced", models[1], 0.7, {}),
+      balanced: asg("balanced", models[0], 0.6, { [slug(models[0])]: 0.6, [slug(models[3])]: 0.3 }),
       powerful: asg("powerful", models[2], 0.95, {}),
     };
     const out = resolveCollisions(input, models);
     expect(out.cheap.model?.model).toBe("a-flash");   // higher confidence keeps
-    expect(out.fast.model?.model).toBe("d-max");      // next-best from its own probabilities
-    expect(out.fast.confidence).toBe(0.3);
+    expect(out.balanced.model?.model).toBe("d-max");      // next-best from its own probabilities
+    expect(out.balanced.confidence).toBe(0.3);
   });
 
   it("keeps a collision loser inside its own filtered tier pool", () => {
     const shared: CatalogModel = { provider: "p", model: "shared", context: 1_000_000, maxOut: 64_000, thinking: false, images: false };
-    const outsideFastPool: CatalogModel = { provider: "p", model: "outside", context: 1_000_000, maxOut: 64_000, thinking: false, images: false };
-    const fastEligible: CatalogModel = { provider: "p", model: "fast-eligible", context: 1_000_000, maxOut: 64_000, thinking: false, images: false };
+    const outsideBalancedPool: CatalogModel = { provider: "p", model: "outside", context: 1_000_000, maxOut: 64_000, thinking: false, images: false };
+    const balancedEligible: CatalogModel = { provider: "p", model: "balanced-eligible", context: 1_000_000, maxOut: 64_000, thinking: false, images: false };
     const powerfulModel: CatalogModel = { provider: "p", model: "power", context: 1_000_000, maxOut: 64_000, thinking: true, images: false };
     const input = {
       cheap: asg("cheap", shared, 0.9, { [slug(shared)]: 0.9 }),
-      fast: asg("fast", shared, 0.8, {
+      balanced: asg("balanced", shared, 0.8, {
         [slug(shared)]: 0.8,
-        [slug(outsideFastPool)]: 0.7,
-        [slug(fastEligible)]: 0.2,
+        [slug(outsideBalancedPool)]: 0.7,
+        [slug(balancedEligible)]: 0.2,
       }),
-      balanced: asg("balanced", undefined, 0, {}),
       powerful: asg("powerful", powerfulModel, 0.95, { [slug(powerfulModel)]: 0.95 }),
     };
-    const pools = { fast: [shared, fastEligible] };
+    const pools = { balanced: [shared, balancedEligible] };
 
-    const out = resolveCollisions(input, [shared, outsideFastPool, fastEligible, powerfulModel], pools);
-    expect(out.fast.model?.model).toBe("fast-eligible");
+    const out = resolveCollisions(input, [shared, outsideBalancedPool, balancedEligible, powerfulModel], pools);
+    expect(out.balanced.model?.model).toBe("balanced-eligible");
   });
 
   it("displaces the lower tier even when it served first", () => {
     const input = {
       cheap: asg("cheap", models[0], 0.5, { [slug(models[0])]: 0.5, [slug(models[3])]: 0.4 }),
-      fast: asg("fast", models[0], 0.8, { [slug(models[0])]: 0.8, [slug(models[2])]: 0.15 }),
-      balanced: asg("balanced", models[1], 0.7, {}),
+      balanced: asg("balanced", models[0], 0.8, { [slug(models[0])]: 0.8, [slug(models[2])]: 0.15 }),
       powerful: asg("powerful", models[2], 0.95, {}),
     };
     const out = resolveCollisions(input, models);
-    expect(out.fast.model?.model).toBe("a-flash");    // 0.8 beats cheap's 0.5
+    expect(out.balanced.model?.model).toBe("a-flash");    // 0.8 beats cheap's 0.5
     expect(out.cheap.model?.model).toBe("d-max");     // cheap yields, takes next-best
     expect(out.cheap.confidence).toBe(0.4);
   });
 
   it("never displaces powerful", () => {
     // powerful and balanced both want c-pro; powerful wins regardless of the
-    // higher balanced confidence. balanced yields to its next-best, b-plus
-    // (fast holds nothing here, so b-plus is free).
+    // higher balanced confidence. Balanced yields to its next-best, b-plus.
     const input = {
       cheap: asg("cheap", models[0], 0.9, { [slug(models[0])]: 0.9 }),
-      fast: asg("fast", undefined, 0, {}),
       balanced: asg("balanced", models[2], 0.99, { [slug(models[2])]: 0.99, [slug(models[1])]: 0.01 }),
       powerful: asg("powerful", models[2], 0.8, { [slug(models[2])]: 0.8 }),
     };
@@ -669,42 +656,34 @@ describe("resolveCollisions", () => {
   });
 
   it("resolves cascading collisions", () => {
-    // fast wins a-flash over cheap (0.9 > 0.6); cheap yields. cheap's next-best
-    // (b-plus) is held by balanced with higher confidence (0.8 > 0.5), so cheap
-    // moves on to c-pro — which is free here. Final: all distinct.
+    // Cheap loses a-flash to balanced and skips c-pro because powerful holds it.
     const input = {
-      cheap: asg("cheap", models[0], 0.6, { [slug(models[0])]: 0.6, [slug(models[1])]: 0.5, [slug(models[2])]: 0.1 }),
-      fast: asg("fast", models[0], 0.9, { [slug(models[0])]: 0.9 }),
-      balanced: asg("balanced", models[1], 0.8, { [slug(models[1])]: 0.8 }),
+      cheap: asg("cheap", models[0], 0.6, { [slug(models[0])]: 0.6, [slug(models[2])]: 0.5, [slug(models[3])]: 0.1 }),
+      balanced: asg("balanced", models[0], 0.8, { [slug(models[0])]: 0.8 }),
       powerful: asg("powerful", models[2], 0.95, { [slug(models[2])]: 0.95 }),
     };
     const out = resolveCollisions(input, models);
-    expect(out.fast.model?.model).toBe("a-flash");
-    expect(out.balanced.model?.model).toBe("b-plus");
+    expect(out.cheap.model?.model).toBe("d-max");
+    expect(out.balanced.model?.model).toBe("a-flash");
     expect(out.powerful.model?.model).toBe("c-pro");
-    expect(out.cheap.model).toBeUndefined(); // every candidate already held
-    const ids = Object.values(out).map((a) => a.model?.model).filter(Boolean);
-    expect(new Set(ids).size).toBe(3); // three distinct, one undefined
   });
 
   it("leaves a tier unassigned when no candidates remain", () => {
     const input = {
       cheap: asg("cheap", models[0], 0.9, { [slug(models[0])]: 0.9 }),
-      fast: asg("fast", models[0], 0.8, { [slug(models[0])]: 0.8 }),
-      balanced: asg("balanced", models[1], 0.7, {}),
+      balanced: asg("balanced", models[0], 0.8, { [slug(models[0])]: 0.8 }),
       powerful: asg("powerful", models[2], 0.95, {}),
     };
     const out = resolveCollisions(input, models);
-    expect(out.fast.model).toBeUndefined();
-    expect(out.fast.confidence).toBe(0);
+    expect(out.balanced.model).toBeUndefined();
+    expect(out.balanced.confidence).toBe(0);
     expect(out.cheap.model?.model).toBe("a-flash");
   });
 
   it("does not mutate the input", () => {
     const input = {
       cheap: asg("cheap", models[0], 0.9, {}),
-      fast: asg("fast", models[1], 0.8, {}),
-      balanced: asg("balanced", models[1], 0.7, {}),
+      balanced: asg("balanced", models[0], 0.7, {}),
       powerful: asg("powerful", models[2], 0.95, {}),
     };
     const before = JSON.stringify(input);
@@ -726,7 +705,7 @@ describe("jevTierClassification", () => {
       async systemOne(request: any) {
         calls.push(request);
         const answers: any = {};
-        for (const tier of ["cheap", "fast", "balanced", "powerful"]) {
+        for (const tier of ["cheap", "balanced", "powerful"]) {
           const o = overrides?.[tier as RouteTier];
           answers[tier] = o ?? { type: "choice", choice: "hyper_a_flash", confidence: 0.8, probabilities: { hyper_a_flash: 0.8, hyper_b_pro: 0.2 } };
         }
@@ -740,8 +719,8 @@ describe("jevTierClassification", () => {
     await jevTierClassification(models, { client });
     expect(client.calls).toHaveLength(1);
     const q = client.calls[0].questions;
-    expect(Object.keys(q).sort()).toEqual(["balanced", "cheap", "fast", "powerful"]);
-    for (const tier of ["cheap", "fast", "balanced", "powerful"]) {
+    expect(Object.keys(q).sort()).toEqual(["balanced", "cheap", "powerful"]);
+    for (const tier of ["cheap", "balanced", "powerful"]) {
       expect(q[tier].type).toBe("choice");
     }
   });
@@ -767,10 +746,10 @@ describe("jevTierClassification", () => {
   });
 
   it("survives a missing/invalid answer for a tier", async () => {
-    const client = fakeClient({ fast: { type: "choice", choice: "", confidence: 0, probabilities: {} } });
+    const client = fakeClient({ cheap: { type: "choice", choice: "", confidence: 0, probabilities: {} } });
     const { assignments } = await jevTierClassification(models, { client });
-    expect(assignments.fast.model).toBeUndefined();
-    expect(assignments.fast.confidence).toBe(0);
+    expect(assignments.cheap.model).toBeUndefined();
+    expect(assignments.cheap.confidence).toBe(0);
   });
 
   it("throws a clear error when no client is available", async () => {
@@ -799,12 +778,11 @@ describe("defaultTierFilters / applyTierFilters", () => {
 
   it("returns the documented defaults per tier", () => {
     expect(defaultTierFilters("cheap")).toEqual({ requireThinking: false, requireImages: false });
-    expect(defaultTierFilters("fast")).toEqual({ requireThinking: false, requireImages: false, requireLatencyData: false });
     expect(defaultTierFilters("balanced")).toEqual({ requireThinking: false, requireImages: true });
     expect(defaultTierFilters("powerful")).toEqual({ requireThinking: true, requireImages: false });
   });
 
-  it("fast allows latency-blind models by default", () => {
+  it("cheap allows latency-blind models by default", () => {
     const pool: CatalogModel[] = [
       { provider: "hyper", model: "fast-measured", context: 200_000, maxOut: 64_000, thinking: false, images: false },
       { provider: "hyper", model: "fast-blind", context: 200_000, maxOut: 64_000, thinking: false, images: false },
@@ -814,22 +792,18 @@ describe("defaultTierFilters / applyTierFilters", () => {
       data: [{ modelId: "fastmeasured", intelligenceIndex: 40, speedTokensPerSec: 200, ttftSeconds: 0.5 }],
     });
 
-    // By default, AA metrics do not gate the fast tier.
-    expect(applyTierFilters("fast", pool, undefined, metrics).map((m) => m.model)).toEqual(["fast-measured", "fast-blind"]);
+    // By default, AA metrics do not gate the cheap tier.
+    expect(applyTierFilters("cheap", pool, undefined, metrics).map((m) => m.model)).toEqual(["fast-measured", "fast-blind"]);
     // No AA data also keeps both.
-    expect(applyTierFilters("fast", pool).map((m) => m.model)).toEqual(["fast-measured", "fast-blind"]);
+    expect(applyTierFilters("cheap", pool).map((m) => m.model)).toEqual(["fast-measured", "fast-blind"]);
     // Empty map (fetch failed): also keep both.
-    expect(applyTierFilters("fast", pool, undefined, buildAaMetricsMap(null)).length).toBe(2);
+    expect(applyTierFilters("cheap", pool, undefined, buildAaMetricsMap(null)).length).toBe(2);
     // Explicit opt-in still removes models without speed or TTFT.
-    expect(applyTierFilters("fast", pool, { requireLatencyData: true }, metrics).map((m) => m.model)).toEqual(["fast-measured"]);
-    // Other tiers are not latency-gated.
-    expect(applyTierFilters("cheap", pool, undefined, metrics).length).toBe(2);
+    expect(applyTierFilters("cheap", pool, { requireLatencyData: true }, metrics).map((m) => m.model)).toEqual(["fast-measured"]);
   });
 
-  it("cheap and fast retain models regardless of context size", () => {
-    for (const tier of ["cheap", "fast"] as const) {
-      expect(applyTierFilters(tier, models).map((m) => m.model)).toEqual(["tiny", "a-flash", "b-plus", "c-pro"]);
-    }
+  it("cheap retains models regardless of context size", () => {
+    expect(applyTierFilters("cheap", models).map((m) => m.model)).toEqual(["tiny", "a-flash", "b-plus", "c-pro"]);
   });
 
   it("balanced requires image support", () => {
@@ -883,9 +857,9 @@ describe("validateRouteModels", () => {
   });
 
   it("rejects malformed model references (no slash, empty sides)", () => {
-    expect(validateRouteModels({ fast: { model: "just-a-model" } }, find)[0]).toMatch(/malformed/);
-    expect(validateRouteModels({ fast: { model: "/leading" } }, find)[0]).toMatch(/malformed/);
-    expect(validateRouteModels({ fast: { model: "trailing/" } }, find)[0]).toMatch(/malformed/);
+    expect(validateRouteModels({ balanced: { model: "just-a-model" } }, find)[0]).toMatch(/malformed/);
+    expect(validateRouteModels({ balanced: { model: "/leading" } }, find)[0]).toMatch(/malformed/);
+    expect(validateRouteModels({ balanced: { model: "trailing/" } }, find)[0]).toMatch(/malformed/);
   });
 
   it("reports a missing model field", () => {
@@ -895,7 +869,7 @@ describe("validateRouteModels", () => {
 
   it("accumulates one error per bad route", () => {
     const errors = validateRouteModels(
-      { cheap: { model: "bad" }, fast: { model: "hyper/nope" } },
+      { cheap: { model: "bad" }, balanced: { model: "hyper/nope" } },
       find,
     );
     expect(errors).toHaveLength(2);

@@ -1,6 +1,6 @@
 ---
 name: model-tier-setup
-description: Configures the four-tier routing policy of the pi-smart-router extension. Use when setting up or re-targeting smart-router model tiers ("set up model tiers", "configure smart router models").
+description: Configures the three-tier routing policy of the pi-smart-router extension. Use when setting up or re-targeting smart-router model tiers ("set up model tiers", "configure smart router models").
 ---
 
 # Model Tier Setup for pi-smart-router
@@ -13,34 +13,33 @@ The pi-smart-router extension must be loaded so `smart-router-setup-tiers` and `
 
 ## Scope
 
-Set up or re-target the four `routes`. Do **not** touch `rules`, `classifier`, `fallbacks`, or `defaultRoute` — those are config edits, not tier classification.
+Set up or re-target the three tier routes. Do **not** edit `rules`, `classifier`, `fallbacks`, or `defaultRoute` independently. Before approval, explain that the tool redirects references to the previous cheap route to `cheap-code`. For a legacy configuration containing `routes.fast`, also explain that the tool replaces it and redirects its references to `cheap-code`. Legacy thresholds are folded into `cheapMax`.
 
-## The Four Tiers
+## The Three Tiers
 
 Source of truth is `TIER_RUBRIC` in `src/types.ts`. Capability filters are applied *before* classification; see `TIER_INSTRUCTIONS` in `src/catalog.ts` for tier-specific guidance.
 
 | Tier | Route | Intent | Default filters |
 |---|---|---|---|
-| cheap | `cheap-code` | low-risk mechanical work | none |
-| fast | `fast` | routine coding, clear implementation | none (measured AA latency is optional) |
+| cheap | `cheap-code` | mechanical work and routine coding with a clear implementation | none |
 | balanced | `balanced` | context-aware judgment, review, tradeoffs | images |
 | powerful | `powerful` | architecture, security, root-cause, cross-cutting | thinking |
 
-Expected cost ladder (per 1M in / 250k out at 4:1): cheap ≤ fast ≤ balanced ≤ powerful. Tiers that violate it need justification at the approval gate.
+Expected cost ladder (per 1M in / 250k out at 4:1): cheap ≤ balanced ≤ powerful. Tiers that violate it need justification at the approval gate.
 
 `smart-router-setup-tiers` returns no pricing fields — fetch `costIn`/`costOut` via `smart-router-catalog` when the approval gate needs them.
 
 ## Workflow
 
-1. **Gather providers.** Ask which provider(s) to configure (e.g. `hyper`, `opencode-go`). Multiple providers pool into one candidate list per tier.
-2. **Classify.** Call `smart-router-setup-tiers({ providers, excludeModels?, tierOverrides?, narrow? })`. One Jev pass, answer taken as-is. It returns `assignments`, `routes` (ready-to-write), and `warnings`. If Jev is unavailable, the tool throws — surface the error and offer the manual fallback.
+1. **Gather providers.** Ask which provider(s) to configure (e.g. `hyper`, `opencode-go`). Multiple providers are classified independently.
+2. **Classify.** Call `smart-router-setup-tiers({ providers, excludeModels?, tierOverrides?, narrow? })`. One Jev pass per provider, answer taken as-is. It returns `assignments`, `routes` (ready-to-write), and `warnings`. If Jev is unavailable, the tool throws — surface the error and offer the manual fallback.
 3. **Show and get approval.** Render `assignments` as a table (Tier | Route | Model | Confidence) and pass `warnings` through verbatim. Then ask the user to approve. This is the gate — never call `update-routes` without a yes.
    - **Check cost ordering.** Cost is a first-class decision input. Jev weighs capability first and cost only as a tie-break (see `costClause` in `src/catalog.ts`), so it can still propose a model that breaks the tier cost ladder. Fetch pricing via `smart-router-catalog`, compute each pick's blended cost (`costIn + costOut / 4`, a 4:1 input:output mix), and include it in the table.
    - **Flag inversions.** Flag any tier more expensive than a higher tier (e.g. `balanced` costing more than `powerful`) or costing ≥3× the blended cost of the cheapest filter-compliant alternative. Treat missing pricing as unknown, not zero: flag it rather than ranking it. Offer the cheaper compliant alternatives, then ask for approval. This cost offer is the one sanctioned proactive proposal — all other model swaps remain user-driven.
    - **Approve** → step 4.
    - **Wants changes** → the user names them (a specific tier/model, or a re-run with different `excludeModels`/`tierOverrides`). Apply/forward it and, if routes changed, re-show before writing. This is user-driven, not a standing refinement loop you propose unprompted.
    - Flag any unfilled tier and which `tierOverrides` knob would open it. A model may intentionally be assigned to multiple tiers when Jev selects it independently; report repeated models in the proposal rather than treating them as an error. If filtering leaves a tier with no eligible candidates, report the scarcity and leave that tier unfilled.
-4. **Write.** Call `smart-router-update-routes({ routes })` with the approved routes object. It validates models against the registry, preserves all non-`routes` config, and warns if a project config shadows the global one — surface that warning.
+4. **Write.** Call `smart-router-update-routes({ routes })` with the approved routes object. It validates models against the registry, preserves other settings except for the disclosed legacy migration, and warns if a project config shadows the global one — surface that warning.
 5. **Report.** Summarize which tiers changed and remind the user to restart Pi (or reload the extension) to take effect.
 
 ## Hard Rules

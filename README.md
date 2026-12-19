@@ -1,10 +1,10 @@
 # pi Smart Router
 
-A [Pi coding-agent](https://github.com/earendil-works/pi-coding-agent) extension that registers a **virtual model**, `pi-smart-router/auto`, via pi's virtual-model API. Each prompt is classified once per turn and routed through a **four-tier** resolver to the best configured **backend model**; pi streams from the backend natively.
+A [Pi coding-agent](https://github.com/earendil-works/pi-coding-agent) extension that registers a **virtual model**, `pi-smart-router/auto`, via pi's virtual-model API. Each prompt is classified once per turn and routed through a **three-tier** resolver to the best configured **backend model**; pi streams from the backend natively.
 
 Requires **pi ≥ v0.99.0** (virtual models, `pi.registerVirtualModel`).
 
-Classification and execution are separate concerns: the selected backend LLM performs the actual work, while the tier is chosen by a **classifier** — the recommended setup uses [TypeSafe Jev](#typesafe-jev-setup) (or any one-shot LLM); without it, a built-in keyword heuristic (English-oriented, no semantic understanding) picks the tier. The `fast` backend is **not** used as a judge unless you explicitly configure it as the classifier.
+Classification and execution are separate concerns: the selected backend LLM performs the actual work, while the tier is chosen by a **classifier** — the recommended setup uses [TypeSafe Jev](#typesafe-jev-setup) (or any one-shot LLM); without it, a built-in keyword heuristic (English-oriented, no semantic understanding) picks the tier.
 
 ```
 pi -e ./src/index.ts
@@ -13,14 +13,13 @@ pi -e ./src/index.ts
 
 > **Note:** The default configuration, examples, and testing have only used the `opencode-go` provider. Other providers *may* work but are untested. Session attribution headers for opencode providers are injected natively by pi core.
 
-## The four tiers (recommended policy)
+## The three tiers (recommended policy)
 
 All routes use pi's built-in `opencode-go` provider (auth: `OPENCODE_API_KEY`, `pi auth opencode-go`, or `/login opencode-go`). Pi's footer shows the routed backend natively: `auto • high → <provider>/<model> • level`.
 
 | Tier | Route | Backend | Intent |
 |---|---|---|---|
-| cheap | `cheap-code` | `<provider>/<cheap-model>` | Obvious, low-risk mechanical work: greetings, renames, formatting, imports, boilerplate, simple CRUD, typos, and test scaffolds. Score-driven via `cheapMax` (0.18) plus explicit mechanical-task rules, in heuristic mode. **Not local** — models listed in the example config are hosted. |
-| fast | `fast` | `<provider>/<fast-model>` | The routine coding workhorse: factual questions, straightforward features and bug fixes, and ordinary one-line or multi-file implementation when the solution is clear. File count or tool usage alone does not require a higher tier. |
+| cheap | `cheap-code` | `<provider>/<cheap-model>` | Low-risk work and routine coding with a clear solution: factual questions, mechanical edits, straightforward features and bug fixes. File count or tool usage alone does not require a higher tier. **Not local** — models in the example config are hosted. |
 | balanced | `balanced` | `<provider>/<balanced-model>` | Work requiring meaningful judgment: ambiguous requirements, code review, tradeoff analysis, design discussion, or debugging where the cause or safe fix is unclear. |
 | powerful | `powerful` | `<provider>/<powerful-model>` | Genuinely difficult or high-risk work only: architecture/system design, root-cause or concurrency investigations, security threat modeling, difficult algorithms, formal reasoning, hard performance bottlenecks, and cross-cutting refactors. |
 
@@ -67,7 +66,6 @@ If your `~/.pi/agent/settings.json` contains an `enabledModels` allowlist, add t
 {
   "enabledModels": [
     "pi-smart-router/auto",
-    "<provider>/<fast-model>",
     "<provider>/<cheap-model>",
     "<provider>/<balanced-model>",
     "<provider>/<powerful-model>"
@@ -105,7 +103,9 @@ Two-file layout:
 
 **Precedence:** project config (if trusted and present) > global config > built-in defaults. A config file that exists replaces the lower-priority one entirely (no deep merge).
 
-Built-in defaults (used when no config file exists) mirror the recommended policy: `fast` → `<provider>/<fast-model>`, `cheap-code` → `<provider>/<cheap-model>`, `balanced` → `<provider>/<balanced-model>`, `powerful` → `<provider>/<powerful-model>`; defaultRoute `balanced`; fallbacks `["fast", "cheap-code"]`.
+Built-in defaults (used when no config file exists) mirror the three routes above, with `balanced` as `defaultRoute` and `["cheap-code"]` as `fallbacks`.
+
+**Upgrading a four-tier config:** If your file defines `routes.fast`, the router remaps rules, defaults, and fallbacks naming `fast` to the configured cheap route. If there is no cheap route, it reuses the old model and route options as `cheap-code`. A stored `simpleMax` is folded into `cheapMax`, even if the config has no `fast` route. Loading does not rewrite the file. If you approve a new tier setup, the tool maps references to the previous cheap route to the approved `cheap-code` route, and also maps `fast` references when the old config defines `routes.fast`. See [ADR-001](brain/decisions/001-retire-fast-tier.md).
 
 Routes are only resolved when actually selected - backends that don't exist or aren't configured do **not** break the extension; they're skipped and the fallback chain takes over. But **invalid config files fail loudly on load** (see [Troubleshooting](#troubleshooting)).
 
@@ -135,8 +135,7 @@ Routes are only resolved when actually selected - backends that don't exist or a
                                       // capability checks, not the complexity score
     },
     "thresholds": {                   // used in heuristic mode (no classifier model)
-      "cheapMax": 0.18,                // score <= cheapMax  -> cheap tier (cheap/cheap-code/low-cost/economy)
-      "simpleMax": 0.35,               // <= simpleMax       -> fast tier (fast/simple/...)
+      "cheapMax": 0.35,               // score <= cheapMax  -> cheap tier (cheap/cheap-code/low-cost/economy)
       "mediumMax": 0.8                // <= mediumMax       -> balanced tier; above -> powerful tier
     },
     "maxPromptTokens": 4000,          // prompt analysis truncation limit
@@ -161,7 +160,7 @@ Routes are only resolved when actually selected - backends that don't exist or a
       "route": "powerful"           // must exist in routes
     }
   ],
-  "fallbacks": ["fast", "cheap-code"],  // tried in order after defaultRoute; NEVER include "powerful"
+  "fallbacks": ["cheap-code"],  // tried in order after defaultRoute; NEVER include "powerful"
 }
 ```
 
@@ -172,7 +171,7 @@ User keywords in rules are matched as **escaped literal phrases** (case-insensit
 For each new user turn (tool-call continuations and retries reuse the turn's backend — see below):
 
 1. **Explicit rules** — heuristic mode only. Highest `priority` first. A matching rule is used only if its route resolves to an available + compatible backend; otherwise evaluation continues. With a classifier configured and available, rules are **skipped entirely** (the verdict decides); they apply again when the classifier fails.
-2. **Complexity thresholds — heuristic mode only** (cheap → fast → balanced → powerful): score ≤ `cheapMax` (default `0.18`) → route named `cheap`/`cheap-code`/`low-cost`/`economy`; ≤ `simpleMax` (default `0.35`) → `fast`/`simple`/...; ≤ `mediumMax` → `balanced`/...; above `mediumMax` → `powerful`/.... Alias matching is exact-name first, then name-segment match (e.g. `my-cheap-code-route` matches the cheap tier, but `fastest` does not match `fast`). If the tier route doesn't exist or is unavailable, fall through to `defaultRoute`. With a classifier configured this step is skipped entirely: the classifier's verdict replaces the tier (and a transient classifier failure goes to `defaultRoute`, never a heuristic tier) — see below.
+2. **Tier selection.** In heuristic mode, score ≤ `cheapMax` (default `0.35`) selects `cheap`, score ≤ `mediumMax` (default `0.80`) selects `balanced`, and higher scores select `powerful`. With a classifier active, its verdict supplies the tier instead; classifier failure skips heuristic tier selection. Tier lookup checks exact aliases first, then name segments (for example, `my-cheap-code-route` matches `cheap-code`). If the tier route is missing or unavailable, try `defaultRoute`.
 3. **`defaultRoute`**.
 4. **`fallbacks`**, in order.
 5. **Any available route** (declaration order).
@@ -185,7 +184,7 @@ For each new user turn (tool-call continuations and retries reuse the turn's bac
 
 **Compatibility checks** before a route is accepted:
 
-- images in context require the backend model to list `"image"` in `input` (all four opencode-go models support images)
+- images in context require the backend model to list `"image"` in `input`
 - estimated context tokens must fit `contextWindow * 0.8` (opencode-go models offer ~1M context, so this rarely binds)
 - explicit `reasoning` (`low|medium|high`) requires `model.reasoning`
 - route `maxTokens` must not exceed `model.maxTokens`
@@ -213,7 +212,7 @@ Two backends:
 - any other `provider/modelId` — a one-shot LLM call
   (`maxTokens: 4`, `temperature: 0`).
 
-The classifier sees the four-tier rubric, a bounded recent transcript
+The classifier sees the three-tier rubric, a bounded recent transcript
 (~2000 tokens, untrusted input), and the heuristic's own signals. Transient
 failures (timeout, stream error, unparseable answer) route through
 `defaultRoute`/fallbacks — never a heuristic tier. `pi-smart-router/*` refs
@@ -242,7 +241,7 @@ prompts land on opposite sides of a boundary ("could you review my changes?"
 vs. "analyze this diff"). Jev is a judgment model, not a chat model:
 
 - **Semantic tier choice.** It reads a bounded transcript plus the user request
-  and returns one of `cheap`/`fast`/`balanced`/`powerful` with a probability —
+  and returns one of `cheap`/`balanced`/`powerful` with a probability —
   fixing boundary misrouting that keywords cannot.
 - **Sub-second and cheap.** No multi-step reasoning; tool-call continuations
   reuse the cached decision.
@@ -333,7 +332,7 @@ What the classifier does with the data:
   registry price divided by a solve-probability derived from AA's coding
   intelligence score. Task-cost is a *price-per-solved-unit index*, not dollars
   per task — only its ordering is meaningful.
-- **Optional fast-tier latency gate** — set `requireLatencyData: true` to drop
+- **Optional per-tier latency gate** — set `requireLatencyData: true` to drop
   models with no measured AA throughput/latency when AA data exists. This is
   disabled by default because the AA Free endpoint may omit performance metrics;
   the gate is skipped entirely offline.
@@ -357,7 +356,7 @@ one combined call, and Jev never compares candidates across providers directly.
 
 ## Route visibility in Pi's UI
 
-- **Footer** - pi's native virtual-model footer shows the routed backend next to the selection, e.g. `auto • high → <provider>/<model> • medium`, and `/session` lists cost per physical model. Additionally, a compact footer status shows the routing tier: `⚡ fast`, `🪙 cheap-code · rule:typos`, `💎 powerful · classifier`, or `⚡ fast · retry-fallback` when a retry switched backends. It briefly shows `… classifying` while the classifier runs, and is cleared on session shutdown.
+- **Footer** - pi's native virtual-model footer shows the routed backend next to the selection, e.g. `auto • high → <provider>/<model> • medium`, and `/session` lists cost per physical model. Additionally, a compact footer status shows the routing tier: `🪙 cheap-code`, `🪙 cheap-code · rule:typos`, `💎 powerful · classifier`, or `🪙 cheap-code · retry-fallback` when a retry switched backends. It briefly shows `… classifying` while the classifier runs, and is cleared on session shutdown.
 - **No transcript noise** - route decisions are intentionally *not* appended to the transcript.
 
 > **Note:** The extension's former verbose footer status line (backend model, classifier stats) was removed in favor of pi's native footer; the compact tier line above is all that remains. The `emoji` route field is no longer part of the schema; legacy configs carrying it still load (the field is silently ignored).

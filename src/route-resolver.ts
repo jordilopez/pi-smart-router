@@ -4,8 +4,8 @@
  * Deterministic resolution order:
  *  1. Explicit rules (sorted by priority desc). First rule whose match holds
  *     AND whose route resolves + backend is available/compatible wins.
- *  2. Score thresholds (<= simpleMax -> fast-tier route, <= mediumMax ->
- *     balanced-tier route, else powerful-tier route), matched by route-name
+ *  2. Score thresholds (<= cheapMax -> cheap, <= mediumMax -> balanced,
+ *     otherwise powerful), matched by route-name
  *     aliases then partial-name match, falling back to defaultRoute.
  *  3. defaultRoute.
  *  4. fallbacks array, in order.
@@ -18,7 +18,7 @@
 
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import { getLatestUserPrompt, matchRule } from "./classifier.js";
-import { RouterError } from "./types.js";
+import { DEFAULT_CLASSIFIER_CONFIG, RouterError } from "./types.js";
 import type { PromptFeatures, RouteConfig, RouteDecision, RouterModelRegistry, RouteTier, SmartRouterConfig } from "./types.js";
 
 // ============================================================================
@@ -109,9 +109,8 @@ export function isRouteAvailable(
 // ============================================================================
 
 /** Route-name aliases used for threshold-tier lookup. */
-const TIER_ALIASES: Record<"cheap" | "fast" | "balanced" | "powerful", string[]> = {
+const TIER_ALIASES: Record<RouteTier, string[]> = {
   cheap: ["cheap", "cheap-code", "low-cost", "economy"],
-  fast: ["fast", "simple", "quick", "small"],
   balanced: ["balanced", "medium", "standard"],
   powerful: ["powerful", "high", "strong", "best", "large"],
 };
@@ -119,8 +118,7 @@ const TIER_ALIASES: Record<"cheap" | "fast" | "balanced" | "powerful", string[]>
 /**
  * Whether a route name matches a tier alias: exact name match, or the alias's
  * segments (split on separators) appearing consecutively in the name's
- * segments. Segment matching avoids substring false positives like
- * "fastest" or "breakfast" matching the "fast" tier.
+ * segments. Segment matching avoids substring false positives.
  */
 function routeNameMatchesTier(name: string, alias: string): boolean {
   const lowerName = name.toLowerCase();
@@ -143,33 +141,19 @@ function routeNameMatchesTier(name: string, alias: string): boolean {
 }
 
 /** Merged classifier thresholds for a config (defaults filled in). */
-export function classifierThresholds(config: SmartRouterConfig): {
-  cheapMax: number;
-  simpleMax: number;
-  mediumMax: number;
-} {
-  return {
-    ...{ cheapMax: 0.18, simpleMax: 0.35, mediumMax: 0.8 },
-    ...config.classifier?.thresholds,
-  };
+export function classifierThresholds(config: SmartRouterConfig): { cheapMax: number; mediumMax: number } {
+  return { ...DEFAULT_CLASSIFIER_CONFIG.thresholds, ...config.classifier?.thresholds };
 }
 
 /** Map a complexity score onto a tier using the given thresholds. */
-export function tierForScore(
-  score: number,
-  thresholds: { cheapMax: number; simpleMax: number; mediumMax: number },
-): "cheap" | "fast" | "balanced" | "powerful" {
+export function tierForScore(score: number, thresholds: ReturnType<typeof classifierThresholds>): RouteTier {
   if (score <= thresholds.cheapMax) return "cheap";
-  if (score <= thresholds.simpleMax) return "fast";
   if (score <= thresholds.mediumMax) return "balanced";
   return "powerful";
 }
 
 /** Find a configured route for a tier: exact alias name first, then segment match. */
-export function findRouteByTier(
-  config: SmartRouterConfig,
-  tier: "cheap" | "fast" | "balanced" | "powerful",
-): string | null {
+export function findRouteByTier(config: Pick<SmartRouterConfig, "routes">, tier: RouteTier): string | null {
   const aliases = TIER_ALIASES[tier];
 
   for (const alias of aliases) {

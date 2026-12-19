@@ -11,7 +11,7 @@
 
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { TIER_RUBRIC, type RouteTier } from "./types.js";
+import { ROUTE_TIERS, TIER_RUBRIC, type RouteTier } from "./types.js";
 import { augmentModelDescription, getTierWeighting, computeTaskCost } from "./aa-enrichment.js";
 import { normalizeModelId, type AaModelMetrics } from "./aa-client.js";
 
@@ -156,7 +156,7 @@ export function deduplicateModels(models: CatalogModel[]): CatalogModel[] {
 
 /**
  * True when the tier should rank candidates by cost instead of by raw capability.
- * All four tiers rank by cost: cheap/fast/balanced are cost-sensitive by design;
+ * All three tiers rank by cost: cheap/balanced are cost-sensitive by design;
  * powerful prefers cost too since filtering already ensures only capable models
  * enter the pool (thinking required).
  */
@@ -167,7 +167,7 @@ function isCostRanked(tier: RouteTier): boolean {
 /**
  * Build a short description for a model to use in the classifier state.
  * Includes per-million-token pricing when available, since cost is a real
- * tier signal (cheap/fast tiers are price-driven) and the listing command
+ * tier signal (the cheap tier is price-driven) and the listing command
  * does not expose it.
  */
 export function modelDescription(
@@ -201,8 +201,7 @@ export function modelDescription(
  * cut each tier's candidate pool to the models plausibly suited to it.
  */
 const TIER_NAME_HINTS: Record<RouteTier, RegExp[]> = {
-  cheap: [/flash/i, /mini/i, /haiku/i, /lite/i, /nano/i],
-  fast: [/flash/i, /mini/i, /haiku/i, /air/i],
+  cheap: [/flash/i, /mini/i, /haiku/i, /lite/i, /nano/i, /air/i],
   balanced: [/plus/i, /sonnet/i, /\d+b/i],
   powerful: [/pro/i, /max/i, /opus/i, /ultra/i],
 };
@@ -235,7 +234,7 @@ export function positioningClause(m: CatalogModel): string {
   if (/pro|opus|ultra/i.test(m.model)) tier = "flagship/reasoning tier";
   else if (/\bmax\b/i.test(m.model)) tier = "largest/most-capable variant";
   else if (/plus|sonnet/i.test(m.model)) tier = "mid-size tier";
-  else if (/\bflash\b|\bmini\b|\blite\b|\bnano\b|\bhaiku\b|\bair\b/i.test(m.model)) tier = "lightweight, fast tier";
+  else if (/\bflash\b|\bmini\b|\blite\b|\bnano\b|\bhaiku\b|\bair\b/i.test(m.model)) tier = "lightweight variant";
   else if (/thinking/i.test(m.model)) tier = "reasoning-focused variant";
 
   if (family && tier) return `${family}; ${tier}`;
@@ -251,7 +250,7 @@ function byCapability(a: CatalogModel, b: CatalogModel): number {
 /**
  * Narrow the full candidate list to at most 8 models plausibly suited to a tier:
  * name-hint matches first, then filled from the rest. Cost-sensitive tiers
- * (cheap/fast/balanced) fill cheapest-first (blended $/M tokens, falling back
+ * (cheap/balanced) fill cheapest-first (blended $/M tokens, falling back
  * to smallest output only when a model has no price); powerful fills
  * strongest-capability-first.
  */
@@ -275,8 +274,7 @@ export function narrowPool(tier: RouteTier, models: CatalogModel[]): CatalogMode
  * prioritization guidance and negative constraints.
  */
 const TIER_INSTRUCTIONS: Record<RouteTier, string> = {
-  cheap: 'Which model best fits the "cheap" tier? ${RUBRIC}. This tier is cost-sensitive: prefer the cheapest model that can handle trivial tasks. Thinking capability: not needed for this tier. Image support: not needed. Do not pick a flagship, reasoning-heavy, or otherwise over-powered model.',
-  fast: 'Which model best fits the "fast" tier? ${RUBRIC}. This is the routine coding workhorse: prefer a low latency, fast, capable, cost-effective model for clear implementations and bounded fixes. Thinking capability: not critical for routine work. Image support: not critical. Do not promote a task merely because it spans multiple files or uses tools. Do not pick a heavy reasoning or flagship model for routine work; reserve those for genuinely difficult tasks.',
+  cheap: 'Which model best fits the "cheap" tier? ${RUBRIC}. This tier is cost-sensitive: prefer the cheapest model that reliably handles mechanical tasks and routine coding. Thinking capability: not needed for this tier. Image support: not needed. Do not pick a flagship, reasoning-heavy, or otherwise over-powered model.',
   balanced: 'Which model best fits the "balanced" tier? ${RUBRIC}. This is not the default everyday workhorse; reserve it for meaningful judgment, ambiguity, or non-obvious analysis. Image support: valuable for tasks involving screenshots, diagrams, or visual debugging — prefer models with image capability. Thinking capability: helpful but not required. Prefer general-purpose capability. Cost-conscious: among equally capable models, prefer the lower-cost option.',
   powerful: 'Which model best fits the "powerful" tier? ${RUBRIC}. This is the strongest tier: prefer the model with the best reasoning capability. Thinking capability: required — this tier handles genuinely difficult reasoning, formal analysis, and complex debugging. Image support: optional but welcome. Since all candidates already pass these capability gates, cost is a real signal: prefer the lower-cost option among capable models. Do not pick a lightweight or fast-only model.',
 };
@@ -342,7 +340,7 @@ export function prepareClassifierRequest(
     );
   }
   const hasPricing = models.some(hasCost);
-  const tiers: RouteTier[] = ["cheap", "fast", "balanced", "powerful"];
+  const tiers = ROUTE_TIERS;
 
   // When narrow, each tier gets its own description variants with rank labels,
   // because the rank is per-tier (different pool per tier).

@@ -11,7 +11,9 @@ describe("example configs", () => {
     const raw = JSON.parse(await readFile(path.join(examplesDir, "pi-smart-router.json"), "utf8"));
     const config = validateConfig(raw, "examples/pi-smart-router.json");
     expect(config.defaultRoute).toBe("balanced");
-    expect(Object.keys(config.routes).sort()).toEqual(["balanced", "cheap-code", "fast", "powerful"]);
+    expect(Object.keys(config.routes).sort()).toEqual(["balanced", "cheap-code", "powerful"]);
+    expect(raw.routes).not.toHaveProperty("fast");
+    expect(raw.classifier.thresholds).not.toHaveProperty("simpleMax");
   });
 
   it("examples/pi-smart-router.json defines provider/model references for every route", async () => {
@@ -64,7 +66,7 @@ describe("recommended setup structure and documentation", () => {
     expect(BUILTIN_DEFAULTS.fallbacks).not.toContain("powerful");
   });
 
-  it("README documents the four tiers and footer behavior", async () => {
+  it("README documents the three tiers and footer behavior", async () => {
     const readme = await readFile(path.resolve(examplesDir, "../README.md"), "utf8");
     for (const needle of [
       "cheap-code",

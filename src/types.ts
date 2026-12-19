@@ -63,7 +63,8 @@ export interface ClassifierConfig {
 }
 
 /** Routing tiers in ascending capability/cost order. */
-export type RouteTier = "cheap" | "fast" | "balanced" | "powerful";
+export const ROUTE_TIERS = ["cheap", "balanced", "powerful"] as const;
+export type RouteTier = (typeof ROUTE_TIERS)[number];
 
 /**
  * Shared tier rubric used to build both the TypeSafe Choice criteria and the
@@ -72,9 +73,7 @@ export type RouteTier = "cheap" | "fast" | "balanced" | "powerful";
  */
 export const TIER_RUBRIC: Record<RouteTier, string> = {
   cheap:
-    "obvious, low-risk mechanical work: rename, formatting, imports, boilerplate, typo, simple scaffold, or other changes with no meaningful judgement needed",
-  fast:
-    "routine coding work with a clear implementation: factual question, small lookup, straightforward feature or bug fix, ordinary one-line or multi-file edit; tools or file count alone do not require a higher tier",
+    "obvious, low-risk mechanical work and routine coding work with a clear implementation: formatting, imports, typos, factual questions, straightforward feature or bug fix, ordinary one-line or multi-file edit; tools or file count alone do not require a higher tier",
   balanced:
     "work requiring meaningful context-aware judgement or non-obvious reasoning: ambiguous requirements, code review, tradeoff analysis, design discussion, or debugging where the cause or safe fix is unclear",
   powerful:
@@ -83,10 +82,8 @@ export const TIER_RUBRIC: Record<RouteTier, string> = {
 
 /** Score thresholds for automatic (threshold-based) route selection. */
 export interface ClassifierThresholds {
-  /** Maximum complexity score routed to the "cheap" tier (0-1). Default 0.18 */
+  /** Maximum complexity score routed to the "cheap" tier (0-1). Default 0.35 */
   cheapMax?: number;
-  /** Maximum complexity score routed to the "fast" tier (0-1). Default 0.35 */
-  simpleMax?: number;
   /** Maximum complexity score routed to the "balanced" tier (0-1). Default 0.80 */
   mediumMax?: number;
 }
@@ -135,7 +132,7 @@ export interface SmartRouterConfig {
 }
 
 /** Fully-resolved classifier defaults (heuristic weights + optional backend). */
-export const DEFAULT_CLASSIFIER_CONFIG: Required<ClassifierConfig> = {
+export const DEFAULT_CLASSIFIER_CONFIG = {
   weights: {
     promptTokens: 0.1,
     contextTokens: 0.05,
@@ -148,33 +145,27 @@ export const DEFAULT_CLASSIFIER_CONFIG: Required<ClassifierConfig> = {
     imageSignal: 0,
   },
   thresholds: {
-    // Scores up to 0.15 route to the cheap tier: greetings, quick questions,
-    // and mechanical one-liners land on the cheap code model. The cheap tier
-    // is additionally reachable at any score through explicit mechanical-task
-    // rules.
-    cheapMax: 0.18,
-    simpleMax: 0.35,
+    cheapMax: 0.35,
     mediumMax: 0.8,
   },
   maxPromptTokens: 4000,
   maxContextTokens: 100000,
   model: "",
   timeoutMs: 1500,
-};
+} satisfies Required<ClassifierConfig>;
 
 /** Built-in defaults used when no config file exists. */
 export const BUILTIN_DEFAULTS: SmartRouterConfig = {
   version: PI_SMART_ROUTER_CONFIG_VERSION,
   defaultRoute: "balanced",
   routes: {
-    fast: { model: "opencode-go/deepseek-v4-flash", reasoning: "preserve" },
     "cheap-code": { model: "opencode-go/mimo-v2.5", reasoning: "preserve" },
     balanced: { model: "opencode-go/gpt-5.6-luna", reasoning: "preserve" },
     powerful: { model: "opencode-go/kimi-k3", reasoning: "preserve" },
   },
   // Never include "powerful" here: kimi-k3 is an order of magnitude more
   // expensive than the other tiers and must only be reached deliberately.
-  fallbacks: ["fast", "cheap-code"],
+  fallbacks: ["cheap-code"],
 };
 
 // ============================================================================

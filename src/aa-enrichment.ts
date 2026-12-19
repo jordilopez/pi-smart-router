@@ -65,13 +65,12 @@ export function computeTaskCost(
 }
 
 /**
- * Weighting priorities for a tier: speed-driven for cheap/fast, intelligence-led
+ * Weighting priorities for a tier: speed-driven for cheap, intelligence-led
  * for powerful, balanced in between. The switch is exhaustive over `RouteTier`.
  */
 export function getTierWeighting(tier: RouteTier): TierWeighting {
   switch (tier) {
     case 'cheap':
-    case 'fast':
       return { intelligenceWeight: 0.2, speedWeight: 0.8 };
     case 'balanced':
       return { intelligenceWeight: 0.5, speedWeight: 0.5 };

@@ -1,13 +1,8 @@
 {
-  "$comment": "Full pi-smart-router.json example (four-tier policy). Copy to ~/.pi/agent/pi-smart-router.json (global) or <project>/.pi/pi-smart-router.json (project, only loaded when the project is trusted). Project config replaces global config entirely. Pi's footer keeps showing 'pi-smart-router/auto'; the [pi-smart-router] route log line identifies the actual backend used for each turn.",
+  "$comment": "Full pi-smart-router.json example (three-tier policy). Copy to ~/.pi/agent/pi-smart-router.json (global) or <project>/.pi/pi-smart-router.json (project, only loaded when the project is trusted). Project config replaces global config entirely. Pi's footer keeps showing 'pi-smart-router/auto'; the [pi-smart-router] route log line identifies the actual backend used for each turn.",
   "version": 1,
   "defaultRoute": "balanced",
   "routes": {
-    "fast": {
-      "model": "<provider>/<fast-model>",
-      "reasoning": "preserve",
-      "emoji": "\u26a1"
-    },
     "cheap-code": {
       "$comment": "Cheap hosted code model (not local).",
       "model": "<provider>/<cheap-model>",
@@ -38,9 +33,8 @@
       "imageSignal": 0
     },
     "thresholds": {
-      "$comment": "Used in heuristic fallback mode only (no classifier model). score <= cheapMax -> cheap tier. Trivial prompts (greetings, quick questions, one-liners) land here; cheap-code is also reachable via mechanical-task rules at any score.",
-      "cheapMax": 0.18,
-      "simpleMax": 0.35,
+      "$comment": "Used in heuristic fallback mode only (no classifier model). score <= cheapMax -> cheap tier. Mechanical tasks and clear routine coding land here; cheap-code is also reachable via mechanical-task rules at any score.",
+      "cheapMax": 0.35,
       "mediumMax": 0.8
     },
     "maxPromptTokens": 4000,
@@ -152,7 +146,6 @@
     }
   ],
   "fallbacks": [
-    "fast",
     "cheap-code"
   ],
   "$comment-fallbacks": "Fallbacks intentionally exclude 'powerful' - must never be reached by accident."

@@ -67,7 +67,6 @@ export function shutdownRouterState(): void {
 /** Built-in tier glyphs, shown in the footer status (tier visibility). */
 const TIER_GLYPHS: Record<RouteTier, string> = {
   cheap: "🪙",
-  fast: "⚡",
   balanced: "🎯",
   powerful: "💎",
 };
@@ -76,7 +75,6 @@ const TIER_GLYPHS: Record<RouteTier, string> = {
 const ROUTE_NAME_TIERS: Record<string, RouteTier> = {
   cheap: "cheap",
   "cheap-code": "cheap",
-  fast: "fast",
   balanced: "balanced",
   powerful: "powerful",
 };
@@ -92,7 +90,7 @@ function glyphFor(decision: RouteDecision): string {
 /**
  * Format the compact footer status: tier visibility only.
  *
- * Shape: `<glyph> <route>[ · <source>]` — e.g. `⚡ fast · classifier`.
+ * Shape: `<glyph> <route>[ · <source>]` — e.g. `🪙 cheap-code · classifier`.
  * The routed backend model and thinking level come from pi's native
  * virtual-model footer; the complexity score and classifier stats are
  * deliberately omitted.

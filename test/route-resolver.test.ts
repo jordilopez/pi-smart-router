@@ -26,13 +26,13 @@ function config(overrides: Partial<SmartRouterConfig> = {}): SmartRouterConfig {
     version: 1,
     defaultRoute: "balanced",
     routes: {
-      fast: { model: "openai/gpt-4o-mini" },
+      backup: { model: "openai/gpt-4o-mini" },
       "cheap-code": { model: "opencode-go/mimo-v2.5" },
       balanced: { model: "anthropic/claude-sonnet-4-5" },
       powerful: { model: "anthropic/claude-opus-4-5", reasoning: "high" },
     },
     // powerful intentionally never appears in fallbacks.
-    fallbacks: ["fast", "cheap-code"],
+    fallbacks: ["backup", "cheap-code"],
     ...overrides,
   };
 }
@@ -167,10 +167,10 @@ describe("resolveRoute: thresholds", () => {
     expect(decision.route).toBe("cheap-code");
   });
 
-  it("low score routes to the fast tier (above cheapMax)", () => {
+  it("routes a routine score through the cheap tier", () => {
     const decision = resolveRoute(registry(), config(), features({ complexityScore: 0.25 }), ctx);
     expect(decision.reason).toBe("threshold");
-    expect(decision.route).toBe("fast");
+    expect(decision.route).toBe("cheap-code");
   });
 
   it("medium score routes to the balanced tier", () => {
@@ -184,18 +184,16 @@ describe("resolveRoute: thresholds", () => {
   });
 
   it("tier lookup matches name segments, not substrings", () => {
-    // "fastest" contains "fast" as a substring but its segments do not
-    // include "fast", so it must not hijack the fast tier.
+    // "cheapest" must not win over the matching "my-cheap" segment.
     const cfg = config({
       routes: {
-        fastest: { model: "anthropic/claude-opus-4-5" },
-        fast: { model: "openai/gpt-4o-mini" },
-        "cheap-code": { model: "opencode-go/mimo-v2.5" },
+        cheapest: { model: "anthropic/claude-opus-4-5" },
+        "my-cheap": { model: "opencode-go/mimo-v2.5" },
         balanced: { model: "anthropic/claude-sonnet-4-5" },
         powerful: { model: "anthropic/claude-opus-4-5", reasoning: "high" },
       },
     });
-    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.25 }), ctx).route).toBe("fast");
+    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.25 }), ctx).route).toBe("my-cheap");
   });
 
   it("tier lookup matches compound route names containing the alias", () => {
@@ -212,15 +210,13 @@ describe("resolveRoute: thresholds", () => {
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.1 }), ctx).route).toBe("my-cheap-code-route");
   });
 
-  it("uses default thresholds when cheapMax is omitted (compat)", () => {
-    // No classifier.thresholds at all: cheap <= 0.18, fast <= 0.35,
-    // balanced <= 0.80, powerful above.
+  it("uses the default cheap and balanced boundaries when thresholds are omitted", () => {
     const cfg = config();
     delete cfg.classifier;
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.05 }), ctx).route).toBe("cheap-code");
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.18 }), ctx).route).toBe("cheap-code");
-    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.19 }), ctx).route).toBe("fast");
-    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.35 }), ctx).route).toBe("fast");
+    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.19 }), ctx).route).toBe("cheap-code");
+    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.35 }), ctx).route).toBe("cheap-code");
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.36 }), ctx).route).toBe("balanced");
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.80 }), ctx).route).toBe("balanced");
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.81 }), ctx).route).toBe("powerful");
@@ -229,12 +225,12 @@ describe("resolveRoute: thresholds", () => {
   it("a lower cheapMax shrinks the cheap band", () => {
     const cfg = config({ classifier: { thresholds: { cheapMax: 0.1 } } });
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.1 }), ctx).route).toBe("cheap-code");
-    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.2 }), ctx).route).toBe("fast");
+    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.2 }), ctx).route).toBe("balanced");
   });
 
   it("respects custom thresholds", () => {
-    const cfg = config({ classifier: { thresholds: { cheapMax: 0.05, simpleMax: 0.1, mediumMax: 0.2 } } });
-    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.06 }), ctx).route).toBe("fast");
+    const cfg = config({ classifier: { thresholds: { cheapMax: 0.1, mediumMax: 0.2 } } });
+    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.06 }), ctx).route).toBe("cheap-code");
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.15 }), ctx).route).toBe("balanced");
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.25 }), ctx).route).toBe("powerful");
   });
@@ -251,7 +247,7 @@ describe("resolveRoute: thresholds", () => {
 
   it("falls back to defaultRoute when the tier route is unavailable", () => {
     const cfg = config({ routes: { powerful: { model: "anthropic/claude-opus-4-5" }, balanced: { model: "anthropic/claude-sonnet-4-5" } } });
-    // Cheap/fast tiers have no routes; defaultRoute "balanced" exists.
+    // Cheap has no route; defaultRoute "balanced" exists.
     const reg = new FakeRegistry({ models: [makeModel({ provider: "anthropic", id: "claude-sonnet-4-5" })] });
     expect(resolveRoute(reg, cfg, features({ complexityScore: 0.9 }), ctx).route).toBe("balanced");
   });
@@ -272,7 +268,7 @@ describe("resolveRoute: fallback ordering and errors", () => {
       routes: {
         powerful: { model: "anthropic/claude-opus-4-5" },
         balanced: { model: "anthropic/claude-sonnet-4-5" },
-        fast: { model: "openai/gpt-4o-mini" },
+        backup: { model: "openai/gpt-4o-mini" },
       },
     });
     const registry = new FakeRegistry({
@@ -283,8 +279,8 @@ describe("resolveRoute: fallback ordering and errors", () => {
     });
     const decision = resolveRoute(registry, cfg, features({ complexityScore: 0.9 }), ctx);
     // Threshold tier (powerful) unavailable, defaultRoute (powerful) also
-    // unavailable -> fallback chain: cheap-code not configured, fast wins.
-    expect(decision.route).toBe("fast");
+    // unavailable -> fallback chain: cheap-code not configured, backup wins.
+    expect(decision.route).toBe("backup");
     expect(decision.reason).toBe("fallback");
   });
 
@@ -317,12 +313,12 @@ describe("resolveRoute: fallback ordering and errors", () => {
       routes: {
         powerful: { model: "anthropic/claude-opus-4-5", reasoning: "high" },
         balanced: { model: "anthropic/claude-sonnet-4-5", reasoning: "high" },
-        fast: { model: "openai/gpt-4o-mini" },
+        backup: { model: "openai/gpt-4o-mini" },
       },
-      fallbacks: ["balanced", "fast"],
+      fallbacks: ["balanced", "backup"],
     });
     // opus missing entirely; sonnet exists but is non-reasoning while the
-    // route demands reasoning "high" -> skipped; fast (no reasoning req) wins.
+    // route demands reasoning "high" -> skipped; backup (no reasoning req) wins.
     const registry = new FakeRegistry({
       models: [
         makeModel({ provider: "anthropic", id: "claude-sonnet-4-5", reasoning: false }),
@@ -330,13 +326,13 @@ describe("resolveRoute: fallback ordering and errors", () => {
       ],
     });
     const decision = resolveRoute(registry, cfg, features({ complexityScore: 0.9 }), ctx);
-    expect(decision.route).toBe("fast");
+    expect(decision.route).toBe("backup");
   });
 
   it("image-incompatible fallbacks are skipped", () => {
     const cfg = config({
       routes: {
-        fast: { model: "openai/gpt-4o-mini" },
+        backup: { model: "openai/gpt-4o-mini" },
         balanced: { model: "anthropic/claude-sonnet-4-5" },
       },
     });
@@ -364,19 +360,33 @@ describe("resolveRoute: classifier tier override", () => {
     });
 
   it("override replaces the computed tier at the threshold step", () => {
-    // Score 0.25 -> heuristic fast tier; override promotes to balanced.
+    // Score 0.25 -> heuristic cheap tier; override promotes to balanced.
     const decision = resolveRoute(overrideRegistry(), config(), features({ complexityScore: 0.25 }), ctx, "balanced");
     expect(decision.reason).toBe("threshold");
     expect(decision.route).toBe("balanced");
     expect(decision.explanation).toContain("overridden");
-    expect(decision.explanation).toContain("fast");
+    expect(decision.explanation).toContain("heuristic tier cheap");
   });
 
-  it("override can also demote (balanced band -> fast)", () => {
-    // Score 0.4 -> heuristic balanced; override demotes to fast.
-    const decision = resolveRoute(overrideRegistry(), config(), features({ complexityScore: 0.4 }), ctx, "fast");
+  it("routes a classifier cheap verdict through the cheap tier", () => {
+    const decision = resolveRoute(overrideRegistry(), config(), features({ complexityScore: 0.4 }), ctx, "cheap");
     expect(decision.reason).toBe("threshold");
-    expect(decision.route).toBe("fast");
+    expect(decision.route).toBe("cheap-code");
+  });
+
+  it("preserves mode-dependent explicit rule precedence for cheap verdicts", () => {
+    const withRule = config({
+      rules: [{ id: "docs", priority: 10, match: { anyKeywords: ["readme"] }, route: "balanced" }],
+    });
+    const matchingContext = makeContext({ messages: [{ role: "user", content: "update the readme", timestamp: 1 }] });
+
+    const normalMode = resolveRoute(overrideRegistry(), withRule, features(), matchingContext, "cheap");
+    expect(normalMode.route).toBe("balanced");
+    expect(normalMode.reason).toBe("rule");
+
+    const classifierFirst = resolveRoute(overrideRegistry(), withRule, features(), matchingContext, "cheap", false, true);
+    expect(classifierFirst.route).toBe("cheap-code");
+    expect(classifierFirst.reason).toBe("threshold");
   });
 
   it("rules still beat an override", () => {
@@ -400,18 +410,18 @@ describe("resolveRoute: classifier tier override", () => {
       unauthenticated: ["anthropic"], // balanced + powerful unavailable
     });
     const decision = resolveRoute(noBalanced, config(), features({ complexityScore: 0.25 }), ctx, "balanced");
-    // defaultRoute is balanced (unavailable) -> fallback fast.
-    expect(decision.route).toBe("fast");
+    // defaultRoute is balanced (unavailable) -> fallback backup.
+    expect(decision.route).toBe("backup");
     expect(decision.isFallback).toBe(true);
   });
 
   it("classifierThresholds + tierForScore match the resolver's tier computation", () => {
     const t = classifierThresholds(config());
-    expect(t).toEqual({ cheapMax: 0.18, simpleMax: 0.35, mediumMax: 0.8 });
+    expect(t).toEqual({ cheapMax: 0.35, mediumMax: 0.8 });
     expect(tierForScore(0.1, t)).toBe("cheap");
     expect(tierForScore(0.18, t)).toBe("cheap");
-    expect(tierForScore(0.25, t)).toBe("fast");
-    expect(tierForScore(0.35, t)).toBe("fast");
+    expect(tierForScore(0.25, t)).toBe("cheap");
+    expect(tierForScore(0.35, t)).toBe("cheap");
     expect(tierForScore(0.36, t)).toBe("balanced");
     expect(tierForScore(0.5, t)).toBe("balanced");
     expect(tierForScore(0.9, t)).toBe("powerful");

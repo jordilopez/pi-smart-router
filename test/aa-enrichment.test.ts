@@ -59,8 +59,7 @@ describe('aa-enrichment', () => {
   });
 
   describe('getTierWeighting', () => {
-    it('prioritizes speed for fast/cheap', () => {
-      expect(getTierWeighting('fast')).toEqual({ intelligenceWeight: 0.2, speedWeight: 0.8 });
+    it('prioritizes speed for cheap', () => {
       expect(getTierWeighting('cheap')).toEqual({ intelligenceWeight: 0.2, speedWeight: 0.8 });
     });
 

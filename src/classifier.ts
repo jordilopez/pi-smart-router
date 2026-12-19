@@ -54,7 +54,7 @@ const REASONING_KEYWORDS = [
   "implications", "consequences", "trade-off", "tradeoff", "pros and cons",
   "best practice", "anti-pattern", "design",
   // Review requests are evaluative work: reading a diff/commit and judging
-  // correctness. Treated as reasoning so they don't fall into the fast tier.
+  // correctness. Treated as reasoning so they don't fall into the cheap tier.
   "review",
   // Opinion-seeking prompts: the user is asking for judgement, not facts.
   "do you think",

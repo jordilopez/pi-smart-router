@@ -226,9 +226,8 @@ describe("buildClassifierContext", () => {
     expect(text).toContain("here is the code");
     expect(text).toContain("review this");
     expect(text).toContain("<latest>");
-    // All four tiers are offered.
     expect(classifier.systemPrompt).toContain('"cheap"');
-    expect(classifier.systemPrompt).toContain('"fast"');
+    expect(classifier.systemPrompt).not.toContain('"fast"');
     expect(classifier.systemPrompt).toContain('"balanced"');
     expect(classifier.systemPrompt).toContain('"powerful"');
   });
@@ -278,9 +277,7 @@ describe("buildClassifierContext", () => {
 
 describe("parseVerdict", () => {
   it("accepts clean tier words", () => {
-    expect(parseVerdict("fast")).toBe("fast");
     expect(parseVerdict(" balanced ")).toBe("balanced");
-    expect(parseVerdict("Fast.")).toBe("fast");
     expect(parseVerdict("cheap")).toBe("cheap");
     expect(parseVerdict("powerful")).toBe("powerful");
   });
@@ -288,6 +285,11 @@ describe("parseVerdict", () => {
   it("accepts short prefix prose but not ambiguity", () => {
     expect(parseVerdict("balanced is right")).toBe("balanced");
     expect(parseVerdict("fast balanced")).toBeNull();
+  });
+
+  it("rejects the retired tier as a classifier verdict", () => {
+    expect(parseVerdict("fast")).toBeNull();
+    expect(parseVerdict("Fast.")).toBeNull();
   });
 
   it("rejects junk, numbers, and empty answers", () => {

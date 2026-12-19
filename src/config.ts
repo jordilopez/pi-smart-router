@@ -23,6 +23,7 @@ import { z } from "zod";
 import { RouterError } from "./types.js";
 import { BUILTIN_DEFAULTS, PI_SMART_ROUTER_CONFIG_VERSION } from "./types.js";
 import type { SmartRouterConfig } from "./types.js";
+import { findRouteByTier } from "./route-resolver.js";
 
 // ============================================================================
 // Zod schema
@@ -56,6 +57,7 @@ const classifierSchema = z.object({
   thresholds: z
     .object({
       cheapMax: z.number().min(0).max(1).optional(),
+      // Legacy threshold: the old fast band is now part of cheap.
       simpleMax: z.number().min(0).max(1).optional(),
       mediumMax: z.number().min(0).max(1).optional(),
     })
@@ -114,8 +116,8 @@ export function getProjectConfigPath(cwd: string): string {
 // Parsing + validation
 // ============================================================================
 
-/** Validate the config against the schema and semantic rules. Throws RouterError. */
-export function validateConfig(raw: unknown, source: string): SmartRouterConfig {
+/** Validate the shape of a config draft without resolving its route references. */
+export function parseConfig(raw: unknown, source: string): RawSmartRouterConfig {
   const parsed = smartRouterConfigSchema.safeParse(raw);
   if (!parsed.success) {
     const issues = parsed.error.issues
@@ -123,7 +125,13 @@ export function validateConfig(raw: unknown, source: string): SmartRouterConfig 
       .join("; ");
     throw new RouterError("CONFIG_INVALID", `Invalid pi-smart-router config (${source}): ${issues}`);
   }
-  const config = parsed.data as unknown as SmartRouterConfig;
+  return parsed.data;
+}
+
+/** Validate the config against the schema and semantic rules. Throws RouterError. */
+export function validateConfig(raw: unknown, source: string): SmartRouterConfig {
+  const parsed = parseConfig(raw, source);
+  const config = parsed as unknown as SmartRouterConfig;
 
   // Semantic validation - fail loudly.
   if (!config.routes[config.defaultRoute]) {
@@ -184,7 +192,31 @@ export function validateConfig(raw: unknown, source: string): SmartRouterConfig 
     );
   }
 
+  normalizeLegacyConfig(parsed);
   return config;
+}
+
+/** Normalize legacy data in place; setup may supply the approved replacement cheap route. */
+export function normalizeLegacyConfig(config: RawSmartRouterConfig, replacementCheapRoute?: string): void {
+  const hasFast = Object.hasOwn(config.routes, "fast");
+  const thresholds = config.classifier?.thresholds;
+  if (thresholds && (hasFast || thresholds.simpleMax !== undefined)) {
+    thresholds.cheapMax = Math.max(thresholds.cheapMax ?? 0.18, thresholds.simpleMax ?? 0.35);
+    delete thresholds.simpleMax;
+  }
+  if (!hasFast && !replacementCheapRoute) return;
+
+  const existingCheapRoute = findRouteByTier(config, "cheap");
+  const cheapRoute = replacementCheapRoute ?? existingCheapRoute ?? "cheap-code";
+  if (hasFast) {
+    if (!replacementCheapRoute) config.routes[cheapRoute] ??= config.routes.fast;
+    delete config.routes.fast;
+  }
+
+  const mapRoute = (name: string) => (hasFast && name === "fast") || name === existingCheapRoute ? cheapRoute : name;
+  config.defaultRoute = mapRoute(config.defaultRoute);
+  if (config.fallbacks) config.fallbacks = config.fallbacks.map(mapRoute);
+  for (const rule of config.rules ?? []) rule.route = mapRoute(rule.route);
 }
 
 interface LoadConfigOptions {

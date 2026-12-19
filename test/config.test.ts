@@ -1,4 +1,4 @@
-import { mkdtemp, writeFile, mkdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -30,14 +30,17 @@ describe("loadSmartRouterConfig", () => {
     expect(result.sourcePath).toBe("builtin");
     expect(result.config).toEqual(BUILTIN_DEFAULTS);
     expect(result.config.defaultRoute).toBe("balanced");
-    expect(Object.keys(result.config.routes)).toEqual(["fast", "cheap-code", "balanced", "powerful"]);
+    expect(Object.keys(result.config.routes)).toEqual(["cheap-code", "balanced", "powerful"]);
+    expect(result.config.fallbacks).toEqual(["cheap-code"]);
   });
 
   it("global config used when no project config", async () => {
     const globalPath = path.join(dir, "global.json");
     await writeFile(globalPath, JSON.stringify({ version: 1, defaultRoute: "fast", routes: { fast: { model: "openai/gpt-4o-mini" } } }));
     const result = await loadSmartRouterConfig({ globalPath, projectPath: path.join(dir, "nope.json"), projectTrusted: true });
-    expect(result.config.defaultRoute).toBe("fast");
+    expect(result.config.defaultRoute).toBe("cheap-code");
+    expect(result.config.routes).toEqual({ "cheap-code": { model: "openai/gpt-4o-mini" } });
+    expect(JSON.parse(await readFile(globalPath, "utf8")).routes).toHaveProperty("fast");
     expect(result.sourcePath).toBe(globalPath);
     expect(result.isProjectConfig).toBe(false);
   });
@@ -58,7 +61,7 @@ describe("loadSmartRouterConfig", () => {
     await writeFile(globalPath, JSON.stringify({ version: 1, defaultRoute: "fast", routes: { fast: { model: "openai/gpt-4o-mini" } } }));
     await writeFile(projectPath, JSON.stringify({ version: 1, defaultRoute: "balanced", routes: { balanced: { model: "anthropic/claude-sonnet-4-5" } } }));
     const result = await loadSmartRouterConfig({ globalPath, projectPath, projectTrusted: false });
-    expect(result.config.defaultRoute).toBe("fast");
+    expect(result.config.defaultRoute).toBe("cheap-code");
     expect(result.isProjectConfig).toBe(false);
   });
 
@@ -138,7 +141,7 @@ describe("validateConfig semantics", () => {
 });
 
 describe("backward compatibility", () => {
-  it("configs that omit cheapMax validate and get the 0.18 default at resolution time", async () => {
+  it("folds the configured legacy heuristic range into cheap", async () => {
     const globalPath = path.join(dir, "legacy.json");
     await writeFile(
       globalPath,
@@ -154,10 +157,39 @@ describe("backward compatibility", () => {
       }),
     );
     const result = await loadSmartRouterConfig({ globalPath, projectPath: path.join(dir, "nope.json"), projectTrusted: false });
-    expect(result.config.classifier?.thresholds?.cheapMax).toBeUndefined();
-    // The resolver supplies 0.18 as the effective default (covered in
-    // route-resolver tests); loading must not fail.
+    expect(result.config.classifier?.thresholds).toEqual({ cheapMax: 0.3, mediumMax: 0.65 });
     expect(result.config.defaultRoute).toBe("balanced");
+  });
+
+  it("folds a stored legacy simpleMax into cheap even without a route named fast", () => {
+    const cfg = validateConfig({
+      version: 1,
+      routes: { "cheap-code": { model: "p/cheap" } },
+      defaultRoute: "cheap-code",
+      classifier: { thresholds: { cheapMax: 0.18, simpleMax: 0.6 } },
+    }, "test");
+    expect(cfg.classifier?.thresholds).toEqual({ cheapMax: 0.6 });
+  });
+
+  it("maps explicit fast references to the existing cheap route without replacing its model", () => {
+    const cheap = { model: "p/cheap", reasoning: "off" };
+    const cfg = validateConfig({
+      version: 1,
+      routes: { fast: { model: "p/legacy" }, "low-cost": cheap, custom: { model: "p/custom" } },
+      defaultRoute: "fast",
+      rules: [{ id: "legacy", match: {}, route: "fast" }],
+      fallbacks: ["custom", "fast"],
+    }, "test");
+    expect(cfg.routes).toEqual({ "low-cost": cheap, custom: { model: "p/custom" } });
+    expect(cfg.defaultRoute).toBe("low-cost");
+    expect(cfg.rules?.[0].route).toBe("low-cost");
+    expect(cfg.fallbacks).toEqual(["custom", "low-cost"]);
+  });
+
+  it("does not migrate a fast reference without a legacy fast route", () => {
+    expect(() => validateConfig({
+      version: 1, defaultRoute: "fast", routes: { "cheap-code": { model: "p/cheap" } },
+    }, "test")).toThrow(/defaultRoute 'fast' does not exist/);
   });
 });
 

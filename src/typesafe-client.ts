@@ -1,18 +1,15 @@
 /**
  * TypeSafe / Jev integration for the Smart Router classifier.
  *
- * Uses the @typesafe-ai/sdk to make a Choice judgment over all four routing tiers.
+ * Uses the @typesafe-ai/sdk to make a Choice judgment over the three routing tiers.
  * Never throws: returns null on timeout, auth failure, or network error.
  */
 
 import type { Context } from "@earendil-works/pi-ai";
 import { choice, TypeSafeClient } from "@typesafe-ai/sdk";
 import { buildTranscript } from "./classifier.js";
-import { TIER_RUBRIC } from "./types.js";
+import { ROUTE_TIERS, TIER_RUBRIC } from "./types.js";
 import type { PromptFeatures, RouteTier } from "./types.js";
-
-/** All routing tiers, in ascending capability/cost order. */
-export const ALL_TIERS: RouteTier[] = ["cheap", "fast", "balanced", "powerful"];
 
 // ============================================================================
 // Lazy client (one per session, reads TYPESAFE_API_KEY from env)
@@ -122,11 +119,11 @@ export async function typesafeClassify(
                 "You are a request complexity classifier for a coding assistant.",
                 "Classify the LATEST USER REQUEST into exactly one tier:",
                 "",
-                ...ALL_TIERS.map((tier) => `- "${tier}": ${TIER_RUBRIC[tier]}.`),
+                ...ROUTE_TIERS.map((tier) => `- "${tier}": ${TIER_RUBRIC[tier]}.`),
                 "",
                 "The transcript is context only; classify the latest request, but use the transcript to recognize work that needs care.",
               ].join("\n"),
-              Object.fromEntries(ALL_TIERS.map((tier) => [tier, TIER_RUBRIC[tier]])) as Record<string, string>,
+              Object.fromEntries(ROUTE_TIERS.map((tier) => [tier, TIER_RUBRIC[tier]])) as Record<string, string>,
             ),
           },
           model: modelName,
@@ -137,7 +134,7 @@ export async function typesafeClassify(
       clearTimeout(timer);
 
       const verdict = answers.tier.choice as RouteTier;
-      if (!ALL_TIERS.includes(verdict)) return null;
+      if (!ROUTE_TIERS.includes(verdict)) return null;
       if (options.stats) {
         options.stats.elapsedMs = Date.now() - startedAt;
         options.stats.inputTokens = usage.input_tokens ?? undefined;

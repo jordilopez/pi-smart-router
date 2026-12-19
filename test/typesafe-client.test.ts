@@ -63,7 +63,7 @@ function resolveSystemOne(choiceLabel: string): void {
         type: "choice",
         choice: choiceLabel,
         confidence: 0.9,
-        probabilities: { fast: choiceLabel === "fast" ? 0.9 : 0.1, balanced: choiceLabel === "balanced" ? 0.9 : 0.1 },
+        probabilities: { cheap: choiceLabel === "cheap" ? 0.9 : 0.1, balanced: choiceLabel === "balanced" ? 0.9 : 0.1 },
       },
     },
   });
@@ -153,10 +153,10 @@ describe("buildTypesafeClassifierState", () => {
 // ============================================================================
 
 describe("typesafeClassify", () => {
-  it("returns 'fast' when Jev selects the fast tier", async () => {
+  it("rejects the retired tier as a Jev verdict", async () => {
     resolveSystemOne("fast");
     const verdict = await typesafeClassify(makeFeatures(), makeContext(), { timeoutMs: 1500 });
-    expect(verdict).toBe("fast");
+    expect(verdict).toBeNull();
   });
 
   it("returns 'balanced' when Jev selects the balanced tier", async () => {
@@ -165,8 +165,8 @@ describe("typesafeClassify", () => {
     expect(verdict).toBe("balanced");
   });
 
-  it("offers all four tiers", async () => {
-    resolveSystemOne("fast");
+  it("offers only the three supported tiers", async () => {
+    resolveSystemOne("cheap");
     await typesafeClassify(makeFeatures(), makeContext(), { timeoutMs: 1500 });
 
     const request = mocks.systemOne.mock.calls[0][0] as {
@@ -174,18 +174,18 @@ describe("typesafeClassify", () => {
       state: Record<string, string>;
     };
     expect(request.questions.tier.type).toBe("choice");
-    expect(Object.keys(request.questions.tier.criteria)).toEqual(["cheap", "fast", "balanced", "powerful"]);
+    expect(Object.keys(request.questions.tier.criteria)).toEqual(["cheap", "balanced", "powerful"]);
     expect(request.state).toHaveProperty("transcript");
     expect(request.state).toHaveProperty("prompt");
   });
 
-  it("accepts a four-tier verdict", async () => {
+  it("accepts a powerful verdict", async () => {
     resolveSystemOne("powerful");
     await expect(typesafeClassify(makeFeatures(), makeContext(), { timeoutMs: 1500 })).resolves.toBe("powerful");
   });
 
   it("uses the configured model and timeout", async () => {
-    resolveSystemOne("fast");
+    resolveSystemOne("cheap");
     await typesafeClassify(makeFeatures(), makeContext(), { timeoutMs: 2500, model: "jev-custom" });
 
     const request = mocks.systemOne.mock.calls[0][0] as { model: string };
@@ -196,7 +196,7 @@ describe("typesafeClassify", () => {
   });
 
   it("defaults the model to jev-latest", async () => {
-    resolveSystemOne("fast");
+    resolveSystemOne("cheap");
     await typesafeClassify(makeFeatures(), makeContext(), { timeoutMs: 1500 });
     const request = mocks.systemOne.mock.calls[0][0] as { model: string };
     expect(request.model).toBe("jev-latest");
@@ -221,7 +221,7 @@ describe("typesafeClassify", () => {
   });
 
   it("reuses the lazily-created client until reset", async () => {
-    resolveSystemOne("fast");
+    resolveSystemOne("cheap");
     await typesafeClassify(makeFeatures(), makeContext(), { timeoutMs: 1500 });
     await typesafeClassify(makeFeatures(), makeContext(), { timeoutMs: 1500 });
     expect(mocks.clientConstructor).toHaveBeenCalledTimes(1);
