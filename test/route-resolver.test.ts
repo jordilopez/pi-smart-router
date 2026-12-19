@@ -167,10 +167,10 @@ describe("resolveRoute: thresholds", () => {
     expect(decision.route).toBe("cheap-code");
   });
 
-  it("low score routes to the fast tier (above cheapMax)", () => {
+  it("routes a heuristic fast classification through the cheap tier", () => {
     const decision = resolveRoute(registry(), config(), features({ complexityScore: 0.25 }), ctx);
     expect(decision.reason).toBe("threshold");
-    expect(decision.route).toBe("fast");
+    expect(decision.route).toBe("cheap-code");
   });
 
   it("medium score routes to the balanced tier", () => {
@@ -195,7 +195,7 @@ describe("resolveRoute: thresholds", () => {
         powerful: { model: "anthropic/claude-opus-4-5", reasoning: "high" },
       },
     });
-    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.25 }), ctx).route).toBe("fast");
+    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.25 }), ctx).route).toBe("cheap-code");
   });
 
   it("tier lookup matches compound route names containing the alias", () => {
@@ -213,14 +213,14 @@ describe("resolveRoute: thresholds", () => {
   });
 
   it("uses default thresholds when cheapMax is omitted (compat)", () => {
-    // No classifier.thresholds at all: cheap <= 0.18, fast <= 0.35,
-    // balanced <= 0.80, powerful above.
+    // No classifier.thresholds at all: cheap <= 0.18, legacy fast <= 0.35,
+    // balanced <= 0.80, powerful above. The legacy fast band routes as cheap.
     const cfg = config();
     delete cfg.classifier;
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.05 }), ctx).route).toBe("cheap-code");
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.18 }), ctx).route).toBe("cheap-code");
-    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.19 }), ctx).route).toBe("fast");
-    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.35 }), ctx).route).toBe("fast");
+    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.19 }), ctx).route).toBe("cheap-code");
+    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.35 }), ctx).route).toBe("cheap-code");
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.36 }), ctx).route).toBe("balanced");
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.80 }), ctx).route).toBe("balanced");
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.81 }), ctx).route).toBe("powerful");
@@ -229,12 +229,12 @@ describe("resolveRoute: thresholds", () => {
   it("a lower cheapMax shrinks the cheap band", () => {
     const cfg = config({ classifier: { thresholds: { cheapMax: 0.1 } } });
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.1 }), ctx).route).toBe("cheap-code");
-    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.2 }), ctx).route).toBe("fast");
+    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.2 }), ctx).route).toBe("cheap-code");
   });
 
   it("respects custom thresholds", () => {
     const cfg = config({ classifier: { thresholds: { cheapMax: 0.05, simpleMax: 0.1, mediumMax: 0.2 } } });
-    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.06 }), ctx).route).toBe("fast");
+    expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.06 }), ctx).route).toBe("cheap-code");
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.15 }), ctx).route).toBe("balanced");
     expect(resolveRoute(registry(), cfg, features({ complexityScore: 0.25 }), ctx).route).toBe("powerful");
   });
@@ -372,11 +372,25 @@ describe("resolveRoute: classifier tier override", () => {
     expect(decision.explanation).toContain("fast");
   });
 
-  it("override can also demote (balanced band -> fast)", () => {
-    // Score 0.4 -> heuristic balanced; override demotes to fast.
+  it("routes a classifier fast verdict through the cheap tier", () => {
     const decision = resolveRoute(overrideRegistry(), config(), features({ complexityScore: 0.4 }), ctx, "fast");
     expect(decision.reason).toBe("threshold");
-    expect(decision.route).toBe("fast");
+    expect(decision.route).toBe("cheap-code");
+  });
+
+  it("preserves mode-dependent explicit rule precedence for fast verdicts", () => {
+    const withRule = config({
+      rules: [{ id: "docs", priority: 10, match: { anyKeywords: ["readme"] }, route: "balanced" }],
+    });
+    const matchingContext = makeContext({ messages: [{ role: "user", content: "update the readme", timestamp: 1 }] });
+
+    const normalMode = resolveRoute(overrideRegistry(), withRule, features(), matchingContext, "fast");
+    expect(normalMode.route).toBe("balanced");
+    expect(normalMode.reason).toBe("rule");
+
+    const classifierFirst = resolveRoute(overrideRegistry(), withRule, features(), matchingContext, "fast", false, true);
+    expect(classifierFirst.route).toBe("cheap-code");
+    expect(classifierFirst.reason).toBe("threshold");
   });
 
   it("rules still beat an override", () => {

@@ -232,7 +232,8 @@ export function resolveRoute(
   //    through to defaultRoute/fallbacks, so the heuristic never classifies.
   const thresholds = classifierThresholds(config);
   const computedTier = tierForScore(score, thresholds);
-  const tier = tierOverride ?? (useHeuristicTier ? computedTier : undefined);
+  const classifiedTier = tierOverride ?? (useHeuristicTier ? computedTier : undefined);
+  const tier = classifiedTier === "fast" ? "cheap" : classifiedTier;
 
   if (tier) {
     const thresholdRouteName = findRouteByTier(config, tier) ?? config.defaultRoute;
